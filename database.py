@@ -15,6 +15,10 @@ Tabelas:
     liquidez_anual    Negociação de cada ação no ano anterior (critério do NEFIN): volume
                       diário superado em mais de 80% dos pregões, volume total do ano e se
                       foi listada antes de dezembro. Calculado uma vez por ano.
+    carteiras_backtesting     As dez primeiras ações de cada estratégia na formação das
+                              carteiras (16/11/2026), com o preço de compra.
+    acompanhamento_acoes      Rentabilidade de cada ação das carteiras em cada marco mensal.
+    acompanhamento_carteiras  Rentabilidade de cada carteira e do Ibovespa em cada marco.
 
 Todos os valores gravados vêm das APIs (TradingView e Yahoo Finance), sem estimativas.
 A conexão vem exclusivamente da variável de ambiente DATABASE_URL
@@ -234,6 +238,41 @@ def inicializar_banco():
             coletado_em TIMESTAMP NOT NULL,
             PRIMARY KEY (ano, ticker)
         );
+        CREATE TABLE IF NOT EXISTS carteiras_backtesting (
+            formacao DATE NOT NULL,                 -- pregão em que a carteira foi montada
+            estrategia VARCHAR(10) NOT NULL,
+            posicao SMALLINT NOT NULL,              -- posição no ranking (1 a 10)
+            ticker VARCHAR(10) NOT NULL,
+            preco_inicial DOUBLE PRECISION NOT NULL,
+            coletado_em TIMESTAMP NOT NULL,
+            PRIMARY KEY (formacao, estrategia, posicao)
+        );
+        CREATE TABLE IF NOT EXISTS acompanhamento_acoes (
+            formacao DATE NOT NULL,
+            marco DATE NOT NULL,                    -- dia 16 de cada mês
+            estrategia VARCHAR(10) NOT NULL,
+            ticker VARCHAR(10) NOT NULL,
+            data_preco DATE NOT NULL,               -- pregão do preço final
+            preco_final DOUBLE PRECISION NOT NULL,
+            fonte_preco VARCHAR(20) NOT NULL,       -- historico, yahoo ou ultimo_registro
+            fator_desdobramento DOUBLE PRECISION NOT NULL,   -- ações hoje por ação comprada
+            dividendos DOUBLE PRECISION NOT NULL,   -- R$ recebidos por ação comprada
+            retorno DOUBLE PRECISION NOT NULL,
+            coletado_em TIMESTAMP NOT NULL,
+            PRIMARY KEY (formacao, marco, estrategia, ticker)
+        );
+        CREATE TABLE IF NOT EXISTS acompanhamento_carteiras (
+            formacao DATE NOT NULL,
+            marco DATE NOT NULL,
+            pregao DATE NOT NULL,                   -- último pregão até o marco
+            estrategia VARCHAR(10) NOT NULL,
+            retorno_carteira DOUBLE PRECISION NOT NULL,
+            ibovespa_inicial DOUBLE PRECISION NOT NULL,
+            ibovespa_final DOUBLE PRECISION NOT NULL,
+            retorno_ibovespa DOUBLE PRECISION NOT NULL,
+            coletado_em TIMESTAMP NOT NULL,
+            PRIMARY KEY (formacao, marco, estrategia)
+        );
     """
     try:
         _executar(lambda cursor: cursor.execute(sql))
@@ -357,6 +396,27 @@ def salvar_complementos(fechamentos, eventos):
         return False
 
 
+def salvar_dividendos_reserva(eventos):
+    """
+    Grava os dividendos da segunda fonte (TradingView) só onde o Yahoo ainda não gravou:
+    no mesmo dia, ação e tipo, prevalece o valor do Yahoo, que depois também substitui
+    o da reserva (salvar_complementos atualiza). Retorna True se gravou.
+    """
+    eventos = [e for e in eventos if e[0] >= INICIO_HISTORICO]
+    if not eventos:
+        return True
+    momento = agora_b3()
+    try:
+        _executar(lambda cursor: execute_values(cursor, """
+            INSERT INTO eventos_acoes (data, ticker, tipo, valor, coletado_em) VALUES %s
+            ON CONFLICT (data, ticker, tipo) DO NOTHING;
+        """, [e + (momento,) for e in {e[:3]: e for e in eventos}.values()]))
+        return True
+    except Exception as erro:
+        log.error(f"Erro ao gravar os dividendos do TradingView: {erro}")
+        return False
+
+
 def salvar_liquidez_anual(df):
     """Grava o critério de liquidez do NEFIN de um ano (UPSERT). True se gravou."""
     if df is None or df.empty:
@@ -477,3 +537,94 @@ def periodo_historico():
         log.error(f"Erro ao ler período do histórico: {erro}")
         return None, None
     return (linha[0]["inicio"], linha[0]["fim"]) if linha else (None, None)
+
+
+# =============================================================================
+# ACOMPANHAMENTO DO BACKTESTING (carteiras e marcos mensais)
+# =============================================================================
+def tickers_historico():
+    """
+    Todas as ações registradas no histórico, inclusive as que já saíram da API: os eventos
+    delas continuam sendo buscados, para que uma carteira formada em qualquer data tenha
+    os dividendos completos.
+    """
+    try:
+        return [linha["ticker"] for linha in _consultar("SELECT DISTINCT ticker FROM historico_diario;")]
+    except Exception as erro:
+        log.error(f"Erro ao ler as ações do histórico: {erro}")
+        return []
+
+
+def ler_carteiras(formacao):
+    """Ações das carteiras formadas no pregão `formacao`, por estratégia e posição."""
+    return _consultar("SELECT estrategia, posicao, ticker, preco_inicial FROM carteiras_backtesting "
+                      "WHERE formacao = %s ORDER BY estrategia, posicao;", (formacao,))
+
+
+def salvar_carteiras(formacao, linhas):
+    """Grava as carteiras: `linhas` = (estrategia, posicao, ticker, preco_inicial). Não altera as já gravadas."""
+    momento = agora_b3()
+    _executar(lambda cursor: execute_values(cursor, """
+        INSERT INTO carteiras_backtesting (formacao, estrategia, posicao, ticker, preco_inicial, coletado_em)
+        VALUES %s ON CONFLICT DO NOTHING;
+    """, [(formacao,) + linha + (momento,) for linha in linhas]))
+
+
+def ler_preco(ticker, ate):
+    """(data, preço) do último pregão registrado da ação até `ate`, ou (None, None)."""
+    linhas = _consultar("SELECT data, preco FROM historico_diario WHERE ticker = %s AND data <= %s "
+                        "AND preco IS NOT NULL ORDER BY data DESC LIMIT 1;", (ticker, ate))
+    return (linhas[0]["data"], linhas[0]["preco"]) if linhas else (None, None)
+
+
+def ler_eventos(ticker, depois, ate):
+    """Eventos da ação com data ex depois de `depois` e até `ate`; no mesmo dia, desdobramento antes."""
+    return _consultar("SELECT data, tipo, valor FROM eventos_acoes WHERE ticker = %s AND data > %s AND data <= %s "
+                      "ORDER BY data, tipo DESC;", (ticker, depois, ate))
+
+
+def ultimo_pregao(ate):
+    """Último pregão registrado no histórico até `ate`, ou None."""
+    linhas = _consultar("SELECT MAX(data) AS data FROM historico_diario WHERE data <= %s;", (ate,))
+    return linhas[0]["data"] if linhas else None
+
+
+def ler_ibovespa(data):
+    """Fechamento do Ibovespa exatamente no pregão `data`, ou None."""
+    linhas = _consultar("SELECT ibovespa FROM indice_diario WHERE data = %s;", (data,))
+    return linhas[0]["ibovespa"] if linhas else None
+
+
+def salvar_acompanhamento(formacao, marco, acoes, carteiras):
+    """
+    Grava um marco (UPSERT: recalcular só atualiza).
+    `acoes` = (estrategia, ticker, data_preco, preco_final, fonte_preco, fator, dividendos, retorno);
+    `carteiras` = (pregao, estrategia, retorno_carteira, ibovespa_inicial, ibovespa_final, retorno_ibovespa).
+    """
+    momento = agora_b3()
+
+    def _gravar(cursor):
+        execute_values(cursor, """
+            INSERT INTO acompanhamento_acoes (formacao, marco, estrategia, ticker, data_preco, preco_final,
+                fonte_preco, fator_desdobramento, dividendos, retorno, coletado_em) VALUES %s
+            ON CONFLICT (formacao, marco, estrategia, ticker) DO UPDATE SET
+                data_preco = EXCLUDED.data_preco, preco_final = EXCLUDED.preco_final,
+                fonte_preco = EXCLUDED.fonte_preco, fator_desdobramento = EXCLUDED.fator_desdobramento,
+                dividendos = EXCLUDED.dividendos, retorno = EXCLUDED.retorno, coletado_em = EXCLUDED.coletado_em;
+        """, [(formacao, marco) + linha + (momento,) for linha in acoes])
+        execute_values(cursor, """
+            INSERT INTO acompanhamento_carteiras (formacao, marco, pregao, estrategia, retorno_carteira,
+                ibovespa_inicial, ibovespa_final, retorno_ibovespa, coletado_em) VALUES %s
+            ON CONFLICT (formacao, marco, estrategia) DO UPDATE SET
+                pregao = EXCLUDED.pregao, retorno_carteira = EXCLUDED.retorno_carteira,
+                ibovespa_inicial = EXCLUDED.ibovespa_inicial, ibovespa_final = EXCLUDED.ibovespa_final,
+                retorno_ibovespa = EXCLUDED.retorno_ibovespa, coletado_em = EXCLUDED.coletado_em;
+        """, [(formacao, marco) + linha + (momento,) for linha in carteiras])
+
+    _executar(_gravar)
+
+
+def ler_acompanhamento(formacao):
+    """Marcos registrados das carteiras formadas em `formacao`."""
+    return _consultar("SELECT marco, pregao, estrategia, retorno_carteira, retorno_ibovespa "
+                      "FROM acompanhamento_carteiras WHERE formacao = %s ORDER BY marco, estrategia;", (formacao,))

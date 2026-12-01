@@ -5,8 +5,10 @@ Executado pela rotina cron.yml do GitHub Actions (reserva independente do servid
 ou manualmente: `python rotina_diaria.py`.
 
 1. Indicadores do TradingView -> acoes_cache e historico_diario.
-2. Depois das 19h: fechamento do Ibovespa e eventos das ações -> indice_diario e
-   eventos_acoes. O servidor também faz esse registro; gravar duas vezes só atualiza.
+2. Depois das 19h: fechamento do Ibovespa e eventos das ações atuais e das que já saíram
+   da API (Yahoo; último dividendo do TradingView como segunda fonte) -> indice_diario e eventos_acoes; em seguida, os marcos mensais do
+   acompanhamento (acompanhamento.py). O servidor também faz esse registro; gravar duas
+   vezes só atualiza.
 3. Critério de liquidez do NEFIN do ano anterior -> liquidez_anual. Calculado na primeira
    rotina do ano; nas seguintes, só para as ações que ainda não têm o registro.
 """
@@ -16,6 +18,7 @@ import os
 import sys
 from urllib.parse import urlparse
 
+import acompanhamento
 import coleta
 import database
 
@@ -23,9 +26,20 @@ log = logging.getLogger(__name__)
 
 
 def registrar_complementos():
-    """Grava o Ibovespa e os eventos (dividendos e desdobramentos) das ações atuais. True se gravou."""
-    fechamentos, eventos = coleta.buscar_complementos_backtesting(database.tickers_atuais())
-    return bool(fechamentos) and database.salvar_complementos(fechamentos, eventos)
+    """
+    Grava o Ibovespa e os eventos (dividendos e desdobramentos) das ações atuais e de
+    todas as que já passaram pelo histórico, mesmo as que saíram da API, para que o
+    retorno de qualquer carteira continue completo. Depois, registra os marcos mensais do acompanhamento.
+    True se gravou o Ibovespa e os eventos.
+    """
+    tickers = sorted(set(database.tickers_atuais()) | set(database.tickers_historico()))
+    fechamentos, eventos = coleta.buscar_complementos_backtesting(tickers)
+    gravou = bool(fechamentos) and database.salvar_complementos(fechamentos, eventos)
+    # Segunda fonte, gravada mesmo se o Yahoo falhar; depois dele, para não sobrepor seus valores
+    database.salvar_dividendos_reserva(coleta.buscar_dividendos_tradingview(tickers))
+    if gravou:
+        acompanhamento.registrar_marcos()
+    return gravou
 
 
 def registrar_liquidez_anual():

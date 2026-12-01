@@ -275,6 +275,39 @@ def buscar_complementos_backtesting(tickers, dias=40):
     return fechamentos, eventos
 
 
+def buscar_dividendos_tradingview(tickers):
+    """
+    Segunda fonte de dividendos: o último dividendo que o TradingView informa para cada
+    ação (data ex e R$ por ação). Ele não tem o histórico nem os desdobramentos, mas,
+    gravado a cada rotina, cobre um dividendo que o Yahoo deixe de informar ou atrase.
+    Retorna uma lista de (data, ticker, "dividendo", valor), como buscar_eventos_yahoo.
+    """
+    payload = {
+        "markets": ["brazil"],
+        "filter": [{"left": "type", "operation": "equal", "right": "stock"}],
+        "columns": ["name", "ex_dividend_date_recent", "dividend_amount_recent"],
+        "range": [0, 1000],
+    }
+    try:
+        resposta = requests.post(URL_TRADINGVIEW, json=payload, headers=CABECALHOS, timeout=25)
+        resposta.raise_for_status()
+        itens = resposta.json().get("data", [])
+    except Exception as erro:
+        log.error(f"Falha ao buscar os dividendos no TradingView: {erro}")
+        return []
+    procurados = set(tickers)
+    linhas = []
+    for item in itens:
+        ticker, data_ex, valor = (item.get("d") or [None] * 3)[:3]
+        valor = _numero(valor)
+        if ticker in procurados and data_ex and np.isfinite(valor) and valor > 0:
+            # O TradingView marca a data ex à 0h UTC: a data em UTC é a própria data ex
+            data = datetime.datetime.fromtimestamp(data_ex, datetime.timezone.utc).date()
+            linhas.append((data, ticker, "dividendo", round(valor, 6)))   # tira o ruído de ponto flutuante
+    log.info(f"TradingView: último dividendo de {len(linhas)} ações.")
+    return linhas
+
+
 # =============================================================================
 # B3: LIQUIDEZ DO ANO ANTERIOR (CRITÉRIO DO NEFIN)
 # =============================================================================

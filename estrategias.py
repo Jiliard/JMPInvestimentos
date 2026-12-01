@@ -147,6 +147,15 @@ def lynch(df):
 METODOS = {"graham": graham, "bazin": bazin, "greenblatt": greenblatt, "lynch": lynch}
 
 
+def preparar(registros, colunas_numericas):
+    """DataFrame pronto para ranquear, a partir do banco (lista de registros) ou da coleta (DataFrame)."""
+    df = pd.DataFrame(registros, copy=True)   # cópia: não altera o DataFrame que vai para o banco
+    for coluna in colunas_numericas:
+        df[coluna] = pd.to_numeric(df[coluna], errors="coerce") if coluna in df else np.nan
+    df["ebit_ev"] = rendimento_operacional(df)   # medida de preço de Greenblatt
+    return df
+
+
 def ranquear(df, metodo, filtros):
     """Uma ação por empresa -> filtros -> método -> coluna "rank" (1 = melhor)."""
     df = aplicar_filtros(uma_acao_por_empresa(df), filtros)

@@ -67,10 +67,7 @@ def _para_json(df):
 
 def _montar_df(registros):
     """DataFrame padronizado a partir do banco (lista de registros) ou da coleta (DataFrame)."""
-    df = pd.DataFrame(registros, copy=True)   # cópia: não altera o DataFrame que vai para o banco
-    for coluna in database.COLUNAS_NUMERICAS:
-        df[coluna] = pd.to_numeric(df[coluna], errors="coerce") if coluna in df else np.nan
-    df["ebit_ev"] = estrategias.rendimento_operacional(df)   # medida de preço de Greenblatt
+    df = estrategias.preparar(registros, database.COLUNAS_NUMERICAS)
     df["logo"] = URL_LOGOS + df["ticker"].str[:4] + ".png"
     return df
 
