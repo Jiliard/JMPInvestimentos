@@ -183,6 +183,20 @@ def _sql_colunas():
     return ",\n".join(f"{c} {_tipo(c)}" for c in COLUNAS[1:])
 
 
+def _proteger_tabelas(cursor):
+    """
+    Liga o Row-Level Security em todas as tabelas do esquema public. Sem políticas, a API
+    pública do Supabase (papéis anon e authenticated) não lê nem altera nada; a plataforma
+    usa o usuário postgres, dono das tabelas, que não é afetado pelo RLS.
+    """
+    cursor.execute("""
+        SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity;
+    """)
+    for (tabela,) in cursor.fetchall():
+        cursor.execute(f'ALTER TABLE public."{tabela}" ENABLE ROW LEVEL SECURITY;')
+
+
 def _atualizar_estrutura(cursor):
     """Ajusta tabelas criadas por versões anteriores: colunas novas e REAL -> DOUBLE PRECISION."""
     for tabela in ("acoes_cache", "historico_diario"):
@@ -277,6 +291,7 @@ def inicializar_banco():
     try:
         _executar(lambda cursor: cursor.execute(sql))
         _executar(_atualizar_estrutura)
+        _executar(_proteger_tabelas)
         log.info("Tabelas prontas no Supabase.")
     except Exception as erro:
         log.error(f"Erro ao inicializar tabelas: {erro}")
@@ -299,7 +314,7 @@ def agendar_rotina():
     """
     sql = f"""
         CREATE EXTENSION IF NOT EXISTS pg_cron;
-        CREATE EXTENSION IF NOT EXISTS pg_net;
+        CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;
         SELECT cron.schedule('jmp_rotina_diaria', '*/10 * * * *',
                              $$SELECT net.http_get('{URL_SERVIDOR}/api/saude', timeout_milliseconds := 60000)$$);
     """
