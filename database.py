@@ -96,7 +96,13 @@ def _obter_pool():
             if _pool is None:
                 if not URL_BANCO:
                     raise RuntimeError("Variável de ambiente DATABASE_URL não configurada.")
-                _pool = pg_pool.ThreadedConnectionPool(1, 5, URL_BANCO, connect_timeout=10)
+                # Keepalives e tcp_user_timeout: uma conexão que o pooler do Supabase derrubou
+                # sem avisar dá erro em segundos, em vez de travar a leitura indefinidamente
+                # (o que derrubava o worker do gunicorn e prendia as tarefas em segundo plano).
+                _pool = pg_pool.ThreadedConnectionPool(
+                    1, 5, URL_BANCO, connect_timeout=10,
+                    keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3,
+                    tcp_user_timeout=20000)
     return _pool
 
 
