@@ -58,6 +58,7 @@ LIMITE_TAREFA_MIN = 15           # minutos sem terminar para uma tarefa ser dada
 _lock_tarefas = threading.Lock()
 _lock_primeira_carga = threading.Lock()
 _lock_coleta = threading.Lock()
+_lock_cache = threading.Lock()   # troca de _cache["df"] entre a coleta e a leitura do banco
 
 
 # =============================================================================
@@ -157,43 +158,39 @@ def _coletar_acoes():
         return None
     df = _montar_df(bruto)
     df["updated_at"] = database.agora_b3()
-    _cache["df"] = df   # memória primeiro: quem está esperando recebe na hora
+    with _lock_cache:
+        _cache["df"] = df   # memória primeiro: quem está esperando recebe na hora
     _cache["gravou_no_banco"] = database.salvar_coleta(bruto)
     return df
 
 
 def _carregar_do_banco():
     """Usa a última coleta gravada, se a memória ainda estiver vazia."""
-    registros = database.ler_cache()
-    if registros and _cache["df"] is None:
-        _cache["df"] = _montar_df(registros)
+    try:
+        registros = database.ler_cache()
+        df = _montar_df(registros) if registros else None
+    except Exception:
+        log.exception("Falha ao carregar a última coleta do banco")
+        return
+    with _lock_cache:                 # não substitui uma coleta do TradingView que chegou antes
+        if df is not None and _cache["df"] is None:
+            _cache["df"] = df
 
 
 def _primeira_carga(limite_segundos=60):
     """
     Servidor recém-iniciado: busca no TradingView e no banco ao mesmo tempo e responde
-    com o primeiro que chegar. O banco também serve de reserva se o TradingView falhar.
+    assim que um dos dois põe os dados na memória, sem esperar a gravação no banco.
+    O banco também serve de reserva se o TradingView falhar.
     """
-    pronto = threading.Event()
-    terminadas = []
-    with _lock_tarefas:
-        _tarefas["acoes"] = {"inicio": time.monotonic(), "thread": None}   # impede outra coleta enquanto esta roda
-
-    def executar(funcao):
-        try:
-            funcao()
-        except Exception:
-            log.exception(f"Falha na primeira carga ({funcao.__name__})")
-        finally:
-            if funcao is _coletar_acoes:
-                _tarefas.pop("acoes", None)
-        terminadas.append(funcao)
-        if _cache["df"] is not None or len(terminadas) == 2:
-            pronto.set()
-
-    for funcao in (_coletar_acoes, _carregar_do_banco):
-        threading.Thread(target=executar, args=(funcao,), daemon=True).start()
-    pronto.wait(limite_segundos)
+    banco = threading.Thread(target=_carregar_do_banco, daemon=True)
+    banco.start()
+    _em_segundo_plano("acoes", _coletar_acoes)
+    prazo = time.monotonic() + limite_segundos
+    while _cache["df"] is None and time.monotonic() < prazo:
+        if not banco.is_alive() and "acoes" not in _tarefas:
+            break                     # os dois terminaram sem dados
+        time.sleep(0.2)
 
 
 def dados_atuais():
@@ -227,8 +224,8 @@ def dados_historicos(data_ref):
     if data_ref not in _cache_historico:
         registros, pregao = database.ler_historico(data_ref)
         resultado = (_montar_df(registros) if registros else pd.DataFrame(), pregao)
-        if pregao is None or data_ref >= database.agora_b3().date():
-            return resultado             # o dia de hoje ainda pode mudar: não guarda
+        if pregao is None or pregao >= database.pregao_de(database.agora_b3()):
+            return resultado             # o registro do pregão mais recente ainda pode mudar: não guarda
         _cache_historico[data_ref] = resultado
     return _cache_historico[data_ref]
 
@@ -421,7 +418,9 @@ def _atualizar_grafico(ticker, periodo):
 def _comparativo(df, item):
     """Medianas do setor e da B3, entre as ações que atendem à liquidez mínima padrão."""
     df, tem_liquidez = _com_liquidez(df, df["updated_at"].max().date())
-    base = estrategias.aplicar_filtros(df, estrategias.FILTROS_PADRAO) if tem_liquidez else df
+    base = estrategias.uma_acao_por_empresa(df)     # PETR3 e PETR4 contam como uma empresa
+    if tem_liquidez:
+        base = estrategias.aplicar_filtros(base, estrategias.FILTROS_PADRAO)
     setor = base[base["setor"] == item["setor"]]
 
     def mediana(grupo, coluna):

@@ -341,7 +341,10 @@ def salvar_coleta(df):
     1. Atualiza `acoes_cache` (UPSERT por ticker) e remove ações que saíram
        da coleta (deslistadas, fracionárias antigas etc.).
     2. Registra a coleta em `historico_diario` no pregão a que ela se refere
-       (UPSERT por data + ticker): fica sempre a última coleta de cada pregão.
+       (UPSERT por data + ticker). Durante o dia, cada coleta atualiza o registro; ele
+       fica definitivo na primeira coleta feita a partir das 19h do dia do pregão (ou na
+       primeira depois disso, antes do pregão seguinte), e as coletas seguintes não o
+       alteram: assim, um resultado divulgado à noite não entra no pregão já encerrado.
 
     Retorna True se gravou com sucesso.
     """
@@ -357,7 +360,8 @@ def salvar_coleta(df):
     sql_remover_antigas = "DELETE FROM acoes_cache WHERE NOT (ticker = ANY(%s));"
     sql_historico = f"""
         INSERT INTO historico_diario (data, {lista}, coletado_em) VALUES %s
-        ON CONFLICT (data, ticker) DO UPDATE SET {atualizacoes}, coletado_em = EXCLUDED.coletado_em;
+        ON CONFLICT (data, ticker) DO UPDATE SET {atualizacoes}, coletado_em = EXCLUDED.coletado_em
+        WHERE historico_diario.coletado_em < historico_diario.data + TIME '{HORA_REGISTRO_DEFINITIVO}';
     """
 
     momento = agora_b3()
@@ -469,6 +473,9 @@ def ler_liquidez_anual(ano):
     except Exception as erro:
         log.error(f"Erro ao ler a liquidez de {ano}: {erro}")
         return []
+
+
+HORA_REGISTRO_DEFINITIVO = "19:00"   # depois do fechamento (a API tem 15 min de atraso)
 
 
 def _sem_pregao(cursor, pregao, linhas):
@@ -599,9 +606,12 @@ def ler_preco(ticker, ate):
 
 
 def ler_eventos(ticker, depois, ate):
-    """Eventos da ação com data ex depois de `depois` e até `ate`; no mesmo dia, desdobramento antes."""
+    """
+    Eventos da ação com data ex depois de `depois` e até `ate`. No mesmo dia, o desdobramento
+    vem antes ('desdobramento' < 'dividendo'): o dividendo já é informado por ação nova.
+    """
     return _consultar("SELECT data, tipo, valor FROM eventos_acoes WHERE ticker = %s AND data > %s AND data <= %s "
-                      "ORDER BY data, tipo DESC;", (ticker, depois, ate))
+                      "ORDER BY data, tipo;", (ticker, depois, ate))
 
 
 def ultimo_pregao(ate):
@@ -612,12 +622,11 @@ def ultimo_pregao(ate):
 
 def falta_ibovespa():
     """
-    True se o último pregão fechado registrado no histórico ainda não tem o Ibovespa (o
-    de hoje só conta depois das 19h). Evita buscar no Yahoo quando já está tudo gravado.
+    True se o último pregão registrado antes de hoje ainda não tem o Ibovespa. Usada pela
+    rotina de reserva do GitHub, que completa só os dias anteriores: o dia de hoje fica com
+    o servidor, às 19h, e as duas rotinas não buscam no Yahoo ao mesmo tempo.
     """
-    agora = agora_b3()
-    ate = agora.date() if agora.hour >= 19 else agora.date() - timedelta(days=1)
-    pregao = ultimo_pregao(ate)
+    pregao = ultimo_pregao(agora_b3().date() - timedelta(days=1))
     return pregao is not None and ler_ibovespa(pregao) is None
 
 

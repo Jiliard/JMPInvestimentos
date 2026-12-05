@@ -17,6 +17,7 @@
 !/acompanhamento.py
 !/requirements.txt
 !/.python-version
+!/gunicorn.conf.py
 
 # Front-end (Vercel)
 !/index.html

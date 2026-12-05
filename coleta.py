@@ -36,7 +36,8 @@ URL_YAHOO = "https://query2.finance.yahoo.com/v8/finance/chart/{simbolo}"   # a�
 # das 377 ações passava de 1 hora em silêncio. Lido com (conexão, resposta).
 LIMITE_CONEXAO_YAHOO = 4
 FALHAS_PARA_DESISTIR = 15     # ações sem conexão com o Yahoo para dar a busca de eventos como falha
-PRAZO_EVENTOS_MIN = 10        # tempo total da busca de eventos (normal: 1 a 3 min), abaixo do vigia do app (15 min)
+PRAZO_EVENTOS_MIN = 5         # tempo total de cada busca de eventos (normal: 1 a 2 min). A rotina noturna faz até duas
+                              # (a diária e a do marco mensal) e precisa terminar antes do vigia do app (15 min)
 
 CABECALHOS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
@@ -217,7 +218,7 @@ def buscar_cotacoes_yahoo(simbolo, inicio_ts, fim_ts, intervalo):
 
     # O Yahoo envia 0 ou vazio quando o valor ainda não foi consolidado
     precos = ["open", "high", "low", "close"]
-    df[precos] = df[precos].replace(0, np.nan)
+    df[precos] = df[precos].apply(pd.to_numeric, errors="coerce").replace(0, np.nan)
 
     # No último pregão o candle costuma vir vazio e o preço fica só em meta.regularMarketPrice.
     # Usa esse preço oficial como fechamento, para o gráfico bater com a cotação exibida.

@@ -5,13 +5,13 @@ Executado pela rotina cron.yml do GitHub Actions (reserva independente do servid
 ou manualmente: `python rotina_diaria.py`.
 
 1. Indicadores do TradingView -> acoes_cache e historico_diario.
-2. Em qualquer horário, se faltar o último pregão fechado: fechamento do Ibovespa e eventos dos últimos 40 dias, das ações
-   atuais e das que já saíram da API (Yahoo; último dividendo do TradingView como segunda
-   fonte) -> indice_diario e eventos_acoes; em seguida, os marcos mensais do acompanhamento
-   (acompanhamento.py). O fechamento do dia só entra depois das 19h; os pregões anteriores
-   entram em qualquer execução. Assim, mesmo que a rotina noturna do servidor falhe, a
-   próxima execução desta reserva, que o GitHub faz em horários variáveis, completa os
-   dias que faltam. O servidor também faz esse registro; gravar duas vezes só atualiza.
+2. Em qualquer horário, se faltar o Ibovespa de um pregão anterior a hoje: fechamento do
+   Ibovespa e eventos dos últimos 40 dias, das ações atuais e das que já saíram da API
+   (Yahoo; último dividendo do TradingView como segunda fonte) -> indice_diario e
+   eventos_acoes; em seguida, os marcos mensais do acompanhamento (acompanhamento.py).
+   O dia de hoje fica com o servidor, às 19h. Assim, mesmo que a rotina noturna do servidor
+   falhe, a próxima execução desta reserva, que o GitHub faz em horários variáveis,
+   completa os dias que faltam. Gravar duas vezes só atualiza.
 3. Critério de liquidez do NEFIN do ano anterior -> liquidez_anual. Calculado na primeira
    rotina do ano; nas seguintes, só para as ações que ainda não têm o registro.
 """
@@ -87,8 +87,14 @@ def executar():
         gravou = True
 
     # Independe da coleta acima: o Ibovespa e os eventos vêm do Yahoo. Só busca se faltar
-    # o último pregão fechado, para não repetir 377 pedidos ao Yahoo a cada execução.
-    if database.falta_ibovespa() and not registrar_complementos():
+    # um pregão anterior a hoje, para não repetir 377 pedidos ao Yahoo a cada execução nem
+    # buscar ao mesmo tempo que o servidor, que registra o dia de hoje às 19h.
+    try:
+        falta = database.falta_ibovespa()
+    except Exception as erro:
+        _aviso(f"Não foi possível verificar se falta o Ibovespa no banco: {erro}")
+        falta = False
+    if falta and not registrar_complementos():
         _aviso("Não foi possível registrar o Ibovespa e os eventos.")
     if gravou and not registrar_liquidez_anual():
         _aviso("Indicadores gravados, mas não foi possível registrar a liquidez do ano anterior.")

@@ -340,10 +340,14 @@ function guardarBusca(filtros, dados, dataBase) {
     const cache = lerCache();
     cache.filtros = filtros;
     cache.buscas[chaveBusca(filtros)] = { dados, dataBase, quando: Date.now() };
-    // Mantém só as 30 buscas mais recentes
+    // Mantém só as 10 buscas mais recentes; se o navegador recusar por falta de espaço,
+    // descarta as mais antigas até caber (os últimos filtros usados ficam sempre)
     const chaves = Object.keys(cache.buscas).sort((a, b) => cache.buscas[b].quando - cache.buscas[a].quando);
-    chaves.slice(30).forEach(c => delete cache.buscas[c]);
-    gravarArmazenado(CHAVE_CACHE, cache);
+    chaves.slice(10).forEach(c => delete cache.buscas[c]);
+    for (let manter = Math.min(chaves.length, 10); manter >= 0; manter--) {
+        chaves.slice(manter).forEach(c => delete cache.buscas[c]);
+        try { localStorage.setItem(CHAVE_CACHE, JSON.stringify(cache)); return; } catch { /* tenta com menos */ }
+    }
 }
 
 /**
@@ -547,7 +551,7 @@ function montarLeituraMetodos(d) {
                 f.dy >= 0.06
                     ? `Os dividendos de 12 meses renderam ${pct(f.dy)}. O preço teto está <b class="alta">${pct(teto / f.preco - 1)}</b> acima da cotação.`
                     : `Os dividendos de 12 meses renderam ${pct(f.dy)}, abaixo dos 6% exigidos: a ação fica fora do ranking de Bazin.`)
-        : fora('Bazin', ajudaBazin, 'Não pagou dividendos nos últimos 12 meses.');
+        : fora('Bazin', ajudaBazin, ehNumero(f.dy) ? 'Não pagou dividendos nos últimos 12 meses.' : 'Os dividendos dos últimos 12 meses não foram informados pela fonte.');
 
     const ajudaGreenblatt = 'Ordena as empresas por ROIC (rentabilidade: maior é melhor) e por EBIT/EV (rendimento operacional: maior é mais barata) e soma as duas posições.';
     const greenblatt = d.excluida_greenblatt
@@ -612,7 +616,7 @@ function montarIndicadores(d) {
         ['Rentabilidade e crescimento', [['roe', 'ROE', pct, false], ['roic', 'ROIC', pct, false], ['margem', 'Margem líquida', pct, false],
                    ['crescimento', 'Crescimento do lucro (5 anos)', v => ehNumero(v) ? pct(v) + ' a.a.' : 'N/D']]],
         ['Dividendos', [['dy', 'Dividend Yield (12 meses)', pct, false],
-                   ['dpa_12m', 'Dividendos por ação (12 meses)', v => f.dy > 0 ? reais(v) : 'Sem dividendos']]],
+                   ['dpa_12m', 'Dividendos por ação (12 meses)', v => !ehNumero(f.dy) ? 'N/D' : f.dy > 0 ? reais(v) : 'Sem dividendos']]],
         ['Endividamento e liquidez', [['divida_patrimonio', 'Dívida / Patrimônio', vezes(2), true],
                    ['divida_total', 'Dívida bruta', grande], ['patrimonio', 'Patrimônio líquido', grande],
                    ['liquidez', 'Liquidez média diária', grande]]],
@@ -642,7 +646,7 @@ function montarIndicadores(d) {
     return `<div class="cartao">
         <div class="cabecalho-cartao"><h3 class="titulo">Indicadores da empresa</h3>
             <span class="dica">Comparação com a mediana de ${c.empresas_setor ?? 0} empresas do setor e de ${c.empresas_mercado ?? 0} da B3
-            com liquidez mínima de R$ 100 mil/dia. Verde: melhor que o setor; vermelho: pior; “—”: sem comparação.</span></div>
+            com a liquidez mínima padrão (critério do NEFIN), uma classe de ação por empresa. Verde: melhor que o setor; vermelho: pior; “—”: sem comparação.</span></div>
         <table class="comparativo indicadores"><thead><tr><th>Indicador</th><th>${escapar(d.ticker)}</th><th>Mediana do setor</th>
             <th>Mediana da B3</th><th class="leitura-indicador">Comparação com o setor</th></tr></thead>
         <tbody>${corpo}</tbody></table>
