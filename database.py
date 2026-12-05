@@ -34,7 +34,6 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import psycopg2
-from psycopg2 import pool as pg_pool
 from psycopg2.extras import RealDictCursor, execute_values
 
 log = logging.getLogger(__name__)
@@ -67,8 +66,9 @@ INICIO_HISTORICO = datetime(2026, 11, 16).date()
 # não remove do cache as ações que ficaram de fora.
 MINIMO_ACOES_COLETA_COMPLETA = 200
 
-_pool = None
-_pool_lock = threading.Lock()
+_conexoes_livres = []            # conexões abertas à espera de reuso
+_lock_conexoes = threading.Lock()
+MAXIMO_CONEXOES_LIVRES = 5
 
 
 def agora_b3():
@@ -86,24 +86,46 @@ def pregao_de(momento):
 
 
 # =============================================================================
-# CONEXÃO (pool seguro para várias threads)
+# CONEXÃO (reuso de conexões seguro para várias threads)
 # =============================================================================
-def _obter_pool():
-    """Cria o pool de conexões na primeira chamada e o reutiliza depois."""
-    global _pool
-    if _pool is None:
-        with _pool_lock:
-            if _pool is None:
-                if not URL_BANCO:
-                    raise RuntimeError("Variável de ambiente DATABASE_URL não configurada.")
-                # Keepalives e tcp_user_timeout: uma conexão que o pooler do Supabase derrubou
-                # sem avisar dá erro em segundos, em vez de travar a leitura indefinidamente
-                # (o que derrubava o worker do gunicorn e prendia as tarefas em segundo plano).
-                _pool = pg_pool.ThreadedConnectionPool(
-                    1, 5, URL_BANCO, connect_timeout=10,
-                    keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3,
-                    tcp_user_timeout=20000)
-    return _pool
+def _nova_conexao():
+    """
+    Abre uma conexão. Keepalives e tcp_user_timeout: uma conexão que o pooler do Supabase
+    derrubou sem avisar dá erro em segundos, em vez de travar a leitura indefinidamente.
+    """
+    if not URL_BANCO:
+        raise RuntimeError("Variável de ambiente DATABASE_URL não configurada.")
+    return psycopg2.connect(URL_BANCO, connect_timeout=10,
+                            keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3,
+                            tcp_user_timeout=20000)
+
+
+def _pegar_conexao():
+    """
+    Reusa uma conexão livre ou abre outra. A conexão nova é aberta FORA da trava: antes, o
+    pool do psycopg2 abria conexões dentro da sua trava e, quando uma abertura ficava
+    pendurada, todo acesso ao banco do servidor esperava atrás dela para sempre (a rotina
+    noturna parou assim em 03/12 e 04/12). Agora uma abertura demorada prende só a sua thread.
+    """
+    with _lock_conexoes:
+        while _conexoes_livres:
+            conexao = _conexoes_livres.pop()
+            if not conexao.closed:
+                return conexao
+    return _nova_conexao()
+
+
+def _devolver_conexao(conexao, descartar):
+    """Guarda a conexão para reuso, ou fecha se estiver quebrada ou já houver muitas livres."""
+    if not descartar and not conexao.closed:
+        with _lock_conexoes:
+            if len(_conexoes_livres) < MAXIMO_CONEXOES_LIVRES:
+                _conexoes_livres.append(conexao)
+                return
+    try:
+        conexao.close()
+    except Exception:
+        pass
 
 
 @contextmanager
@@ -112,10 +134,9 @@ def _transacao(dict_cursor=False):
     Entrega um cursor dentro de uma transação exclusiva da thread atual.
 
     Commit no sucesso, rollback em erro. Conexões quebradas (o pooler do
-    Supabase encerra conexões ociosas) são descartadas em vez de voltar ao pool.
+    Supabase encerra conexões ociosas) são descartadas em vez de voltar a ser usadas.
     """
-    pool = _obter_pool()
-    conexao = pool.getconn()
+    conexao = _pegar_conexao()
     descartar = False
     try:
         if conexao.closed:
@@ -134,7 +155,7 @@ def _transacao(dict_cursor=False):
             descartar = True
         raise
     finally:
-        pool.putconn(conexao, close=descartar or bool(conexao.closed))
+        _devolver_conexao(conexao, descartar)
 
 
 def _executar(funcao, dict_cursor=False):
