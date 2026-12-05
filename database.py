@@ -610,6 +610,17 @@ def ultimo_pregao(ate):
     return linhas[0]["data"] if linhas else None
 
 
+def falta_ibovespa():
+    """
+    True se o último pregão fechado registrado no histórico ainda não tem o Ibovespa (o
+    de hoje só conta depois das 19h). Evita buscar no Yahoo quando já está tudo gravado.
+    """
+    agora = agora_b3()
+    ate = agora.date() if agora.hour >= 19 else agora.date() - timedelta(days=1)
+    pregao = ultimo_pregao(ate)
+    return pregao is not None and ler_ibovespa(pregao) is None
+
+
 def ler_ibovespa(data):
     """Fechamento do Ibovespa exatamente no pregão `data`, ou None."""
     linhas = _consultar("SELECT ibovespa FROM indice_diario WHERE data = %s;", (data,))

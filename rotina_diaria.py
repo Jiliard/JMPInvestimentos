@@ -5,10 +5,13 @@ Executado pela rotina cron.yml do GitHub Actions (reserva independente do servid
 ou manualmente: `python rotina_diaria.py`.
 
 1. Indicadores do TradingView -> acoes_cache e historico_diario.
-2. Depois das 19h: fechamento do Ibovespa e eventos das ações atuais e das que já saíram
-   da API (Yahoo; último dividendo do TradingView como segunda fonte) -> indice_diario e eventos_acoes; em seguida, os marcos mensais do
-   acompanhamento (acompanhamento.py). O servidor também faz esse registro; gravar duas
-   vezes só atualiza.
+2. Em qualquer horário, se faltar o último pregão fechado: fechamento do Ibovespa e eventos dos últimos 40 dias, das ações
+   atuais e das que já saíram da API (Yahoo; último dividendo do TradingView como segunda
+   fonte) -> indice_diario e eventos_acoes; em seguida, os marcos mensais do acompanhamento
+   (acompanhamento.py). O fechamento do dia só entra depois das 19h; os pregões anteriores
+   entram em qualquer execução. Assim, mesmo que a rotina noturna do servidor falhe, a
+   próxima execução desta reserva, que o GitHub faz em horários variáveis, completa os
+   dias que faltam. O servidor também faz esse registro; gravar duas vezes só atualiza.
 3. Critério de liquidez do NEFIN do ano anterior -> liquidez_anual. Calculado na primeira
    rotina do ano; nas seguintes, só para as ações que ainda não têm o registro.
 """
@@ -74,19 +77,22 @@ def executar():
         return False
     database.inicializar_banco()
 
+    gravou = False
     df = coleta.buscar_acoes_tradingview()
     if df.empty:
         _aviso("O TradingView não retornou dados (falha da API ou acesso recusado a este servidor).")
-        return False
-    if not database.salvar_coleta(df):
+    elif not database.salvar_coleta(df):
         _aviso("Falha ao gravar a coleta no banco (detalhes no log).")
-        return False
+    else:
+        gravou = True
 
-    if database.agora_b3().hour >= 19 and not registrar_complementos():
-        _aviso("Indicadores gravados, mas não foi possível registrar o Ibovespa e os eventos.")
-    if not registrar_liquidez_anual():
+    # Independe da coleta acima: o Ibovespa e os eventos vêm do Yahoo. Só busca se faltar
+    # o último pregão fechado, para não repetir 377 pedidos ao Yahoo a cada execução.
+    if database.falta_ibovespa() and not registrar_complementos():
+        _aviso("Não foi possível registrar o Ibovespa e os eventos.")
+    if gravou and not registrar_liquidez_anual():
         _aviso("Indicadores gravados, mas não foi possível registrar a liquidez do ano anterior.")
-    return True
+    return gravou
 
 
 if __name__ == "__main__":

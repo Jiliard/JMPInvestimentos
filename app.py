@@ -16,8 +16,10 @@ Rotas:
 """
 
 import logging
+import sys
 import threading
 import time
+import traceback
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
@@ -51,7 +53,8 @@ _cache = {
 _cache_historico = {}            # data de referência -> (DataFrame, pregão usado)
 _cache_liquidez = {}             # ano -> (registros do critério do NEFIN, momento da leitura)
 _cache_graficos = {}             # (ticker, período) -> (gráfico, momento da busca)
-_tarefas = set()                 # tarefas em segundo plano em andamento (evita duplicadas)
+_tarefas = {}                    # tarefas em segundo plano em andamento: chave -> início e thread
+LIMITE_TAREFA_MIN = 15           # minutos sem terminar para uma tarefa ser dada como presa
 _lock_tarefas = threading.Lock()
 _lock_primeira_carga = threading.Lock()
 _lock_coleta = threading.Lock()
@@ -109,19 +112,33 @@ def _em_pregao(momento):
 
 
 def _em_segundo_plano(chave, funcao, *args):
-    """Executa `funcao` em outra thread, no máximo uma vez por chave ao mesmo tempo."""
+    """
+    Executa `funcao` em outra thread, no máximo uma vez por chave ao mesmo tempo. Uma tarefa
+    que passa de LIMITE_TAREFA sem terminar é dada como presa: o log mostra onde ela parou
+    e uma nova é iniciada (antes, uma tarefa presa impedia as seguintes até o servidor reiniciar).
+    """
     with _lock_tarefas:
-        if chave in _tarefas:
-            return
-        _tarefas.add(chave)
+        anterior = _tarefas.get(chave)
+        if anterior:
+            minutos = (time.monotonic() - anterior["inicio"]) / 60
+            if minutos < LIMITE_TAREFA_MIN:
+                return
+            quadro = sys._current_frames().get(anterior["thread"])
+            onde = "".join(traceback.format_stack(quadro)[-6:]) if quadro else "a thread já terminou"
+            log.warning(f"Tarefa {chave} sem terminar há {minutos:.0f} min; iniciando outra. Parada em:\n{onde}")
+        registro = {"inicio": time.monotonic(), "thread": None}
+        _tarefas[chave] = registro
 
     def tarefa():
+        registro["thread"] = threading.get_ident()
         try:
             funcao(*args)
         except Exception:
             log.exception(f"Falha na tarefa em segundo plano {chave}")
         finally:
-            _tarefas.discard(chave)
+            with _lock_tarefas:
+                if _tarefas.get(chave) is registro:   # uma tarefa presa substituída não apaga a nova
+                    del _tarefas[chave]
 
     threading.Thread(target=tarefa, daemon=True).start()
 
@@ -160,7 +177,7 @@ def _primeira_carga(limite_segundos=60):
     pronto = threading.Event()
     terminadas = []
     with _lock_tarefas:
-        _tarefas.add("acoes")    # impede que outra coleta comece enquanto esta roda
+        _tarefas["acoes"] = {"inicio": time.monotonic(), "thread": None}   # impede outra coleta enquanto esta roda
 
     def executar(funcao):
         try:
@@ -169,7 +186,7 @@ def _primeira_carga(limite_segundos=60):
             log.exception(f"Falha na primeira carga ({funcao.__name__})")
         finally:
             if funcao is _coletar_acoes:
-                _tarefas.discard("acoes")
+                _tarefas.pop("acoes", None)
         terminadas.append(funcao)
         if _cache["df"] is not None or len(terminadas) == 2:
             pronto.set()
@@ -217,8 +234,11 @@ def dados_historicos(data_ref):
 
 
 def _registrar_complementos(dia):
+    log.info("Registrando o Ibovespa e os eventos do dia...")
     if rotina_diaria.registrar_complementos():
         _cache["complementos_em"] = dia
+    else:
+        log.warning("Ibovespa e eventos não gravados; nova tentativa na próxima chamada da rotina.")
 
 
 def _ao_iniciar():

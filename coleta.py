@@ -18,6 +18,7 @@ import datetime
 import io
 import logging
 import re
+import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +31,13 @@ log = logging.getLogger(__name__)
 
 URL_TRADINGVIEW = "https://scanner.tradingview.com/brazil/scan"
 URL_YAHOO = "https://query2.finance.yahoo.com/v8/finance/chart/{simbolo}"   # ações: PETR4.SA; Ibovespa: ^BVSP
+# Tempo máximo para abrir a conexão com cada endereço do Yahoo (ele tem 8). Quando o Yahoo
+# ignora as conexões, um pedido com o limite único de 15 s levava 2 min, e a rotina noturna
+# das 377 ações passava de 1 hora em silêncio. Lido com (conexão, resposta).
+LIMITE_CONEXAO_YAHOO = 4
+FALHAS_PARA_DESISTIR = 15     # ações sem conexão com o Yahoo para dar a busca de eventos como falha
+PRAZO_EVENTOS_MIN = 10        # tempo total da busca de eventos (normal: 1 a 3 min), abaixo do vigia do app (15 min)
+
 CABECALHOS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 # Campos pedidos ao TradingView (todos com cobertura verificada para a B3).
@@ -184,7 +192,7 @@ def buscar_cotacoes_yahoo(simbolo, inicio_ts, fim_ts, intervalo):
     url = f"{URL_YAHOO.format(simbolo=simbolo)}?period1={int(inicio_ts)}&period2={int(fim_ts)}&interval={intervalo}"
     for tentativa in range(2):   # o Yahoo recusa pedidos de vez em quando: tenta mais uma vez
         try:
-            resposta = requests.get(url, headers=CABECALHOS, timeout=15)
+            resposta = requests.get(url, headers=CABECALHOS, timeout=(LIMITE_CONEXAO_YAHOO, 15))
             resposta.raise_for_status()
             resultado = ((resposta.json().get("chart") or {}).get("result") or [None])[0]
             break
@@ -233,19 +241,25 @@ def _data_b3(timestamp):
     return pd.to_datetime(timestamp, unit="s", utc=True).tz_convert("America/Sao_Paulo").date()
 
 
-def buscar_eventos_yahoo(ticker, dias=40):
+def buscar_eventos_yahoo(ticker, dias=40, sem_conexao=None):
     """
     Dividendos (R$ por ação, na data ex) e desdobramentos/grupamentos (ações novas por
     ação antiga: 2 = desdobramento 1:2; 0,1 = grupamento 10:1) dos últimos `dias`.
     Com eles e o preço bruto gravado a cada pregão, o retorno total do backtesting é
     calculado sem depender de preços "ajustados", que mudam retroativamente.
     Retorna uma lista de (data, ticker, tipo, valor); vazia se não houver eventos ou em falha.
+    Se o Yahoo não aceitar a conexão, o ticker é acrescentado a `sem_conexao` (se informada).
     """
     url = f"{URL_YAHOO.format(simbolo=ticker + '.SA')}?range={dias}d&interval=1d&events=div%7Csplit"
     try:
-        resposta = requests.get(url, headers=CABECALHOS, timeout=10)
+        resposta = requests.get(url, headers=CABECALHOS, timeout=(LIMITE_CONEXAO_YAHOO, 10))
         resposta.raise_for_status()
         eventos = (((resposta.json().get("chart") or {}).get("result") or [{}])[0] or {}).get("events") or {}
+    except (requests.ConnectionError, requests.Timeout) as erro:
+        log.error(f"Sem conexão com o Yahoo para os eventos de {ticker}: {erro}")
+        if sem_conexao is not None:
+            sem_conexao.append(ticker)
+        return []
     except Exception as erro:
         log.error(f"Falha ao buscar eventos de {ticker}: {erro}")
         return []
@@ -260,17 +274,38 @@ def buscar_complementos_backtesting(tickers, dias=40):
     """
     Fechamentos diários do Ibovespa e eventos de todas as ações dos últimos `dias`.
     Busca uma janela de vários dias para recuperar sozinho dias em que a rotina não rodou.
-    Retorna (lista de (data, fechamento do Ibovespa), lista de eventos).
+    Retorna (lista de (data, fechamento do Ibovespa), lista de eventos), ou ([], []) se o
+    Yahoo não responder: aí nada é gravado e a próxima rotina tenta de novo, em vez de
+    gravar eventos incompletos.
     """
     agora = pd.Timestamp.now(tz="America/Sao_Paulo")
     ibov = buscar_cotacoes_yahoo("^BVSP", (agora - pd.Timedelta(days=dias)).timestamp(), agora.timestamp(), "1d")
+    if ibov.empty:
+        log.error("O Yahoo não retornou o Ibovespa; eventos não buscados (nova tentativa na próxima rotina).")
+        return [], []
     hoje = agora.date()
     fechado = agora.hour >= 19            # o fechamento de hoje só é definitivo depois do pregão
-    fechamentos = [] if ibov.empty else [
+    fechamentos = [
         (d.date(), float(c)) for d, c in zip(ibov["date"], ibov["close"]) if d.date() < hoje or (d.date() == hoje and fechado)]
 
+    sem_conexao = []
+    desistir = threading.Event()
+    prazo = time.monotonic() + PRAZO_EVENTOS_MIN * 60
+
+    def eventos_de(ticker):
+        if desistir.is_set():
+            return []
+        linhas = buscar_eventos_yahoo(ticker, dias, sem_conexao)
+        if len(sem_conexao) >= FALHAS_PARA_DESISTIR or time.monotonic() > prazo:
+            desistir.set()
+        return linhas
+
     with ThreadPoolExecutor(max_workers=8) as executor:
-        eventos = [e for lista in executor.map(lambda t: buscar_eventos_yahoo(t, dias), tickers) for e in lista]
+        eventos = [e for lista in executor.map(eventos_de, tickers) for e in lista]
+    if desistir.is_set():
+        log.error(f"Yahoo sem responder (conexão recusada em {len(sem_conexao)} ações ou mais de "
+                  f"{PRAZO_EVENTOS_MIN} min); eventos não gravados (nova tentativa na próxima rotina).")
+        return [], []
     log.info(f"Ibovespa: {len(fechamentos)} fechamentos; eventos: {len(eventos)} em {len(tickers)} ações.")
     return fechamentos, eventos
 

@@ -1,8 +1,9 @@
 name: Atualizar Indicadores B3
 
 # Rotina de reserva, independente do servidor: coleta os indicadores e grava o pregão
-# direto no banco (secret DATABASE_URL). Depois das 19h, também grava o fechamento do
-# Ibovespa e os eventos das ações. Se a coleta direta falhar, o motivo aparece como
+# direto no banco (secret DATABASE_URL). Em toda execução, também grava o fechamento do
+# Ibovespa e os eventos dos últimos 40 dias (o do dia só depois das 19h), o que completa
+# os dias em que a rotina noturna do servidor falhou. Se a coleta direta falhar, o motivo aparece como
 # aviso no resumo da execução e a coleta é pedida ao servidor (Render).
 # A execução só falha (e o GitHub avisa por e-mail) se os dois caminhos falharem.
 # A rotina principal é o agendamento no próprio Supabase.
