@@ -44,7 +44,7 @@ def anexar_liquidez(df, liquidez):
     df = df.drop(columns=COLUNAS_LIQUIDEZ, errors="ignore")
     tabela = pd.DataFrame(liquidez, columns=["ticker"] + COLUNAS_LIQUIDEZ)
     df = df.merge(tabela, on="ticker", how="left")
-    df["listada_antes"] = df["listada_antes"].fillna(False).astype(bool)
+    df["listada_antes"] = df["listada_antes"].eq(True)   # sem registro (NaN) vira False
     for coluna in ("volume_80", "volume_ano"):
         df[coluna] = pd.to_numeric(df[coluna], errors="coerce")
     return df
