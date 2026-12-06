@@ -7,7 +7,8 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+          rel="stylesheet">
     <link rel="stylesheet" href="style.css">
     <!-- defer: os scripts baixam em paralelo e não atrasam a exibição da página -->
     <script defer src="https://unpkg.com/lucide@latest"></script>
@@ -35,21 +36,29 @@
 
 <main class="conteudo">
 
-    <!-- ================= ABA 1: FILTRO DE AÇÕES ================= -->
+    <!-- Aba 1: filtro de ações -->
     <section id="aba-ranking" class="aba ativa">
 
         <!-- Estratégia: a explicação de cada método aparece ao passar o mouse -->
         <div>
             <h2 class="titulo">Estratégia de ranking</h2>
             <div class="estrategias" role="radiogroup" aria-label="Estratégia de ranking">
-                <button class="estrategia ativa" data-metodo="graham" onclick="selecionarEstrategia('graham')">
-                    <strong>Benjamin Graham</strong><span class="subtitulo">Preço Justo e Margem de Segurança</span></button>
-                <button class="estrategia" data-metodo="bazin" onclick="selecionarEstrategia('bazin')">
-                    <strong>Décio Bazin</strong><span class="subtitulo">Preço Teto por Dividendos</span></button>
-                <button class="estrategia" data-metodo="greenblatt" onclick="selecionarEstrategia('greenblatt')">
-                    <strong>Joel Greenblatt</strong><span class="subtitulo">Magic Formula</span></button>
-                <button class="estrategia" data-metodo="lynch" onclick="selecionarEstrategia('lynch')">
-                    <strong>Peter Lynch</strong><span class="subtitulo">Crescimento a Preço Razoável</span></button>
+                <button class="estrategia ativa" data-metodo="graham"
+                        onclick="selecionarEstrategia('graham')">
+                    <strong>Benjamin Graham</strong>
+                    <span class="subtitulo">Preço Justo e Margem de Segurança</span></button>
+                <button class="estrategia" data-metodo="bazin"
+                        onclick="selecionarEstrategia('bazin')">
+                    <strong>Décio Bazin</strong>
+                    <span class="subtitulo">Preço Teto por Dividendos</span></button>
+                <button class="estrategia" data-metodo="greenblatt"
+                        onclick="selecionarEstrategia('greenblatt')">
+                    <strong>Joel Greenblatt</strong>
+                    <span class="subtitulo">Magic Formula</span></button>
+                <button class="estrategia" data-metodo="lynch"
+                        onclick="selecionarEstrategia('lynch')">
+                    <strong>Peter Lynch</strong>
+                    <span class="subtitulo">Crescimento a Preço Razoável</span></button>
             </div>
             <input type="hidden" id="metodo" value="graham">
         </div>
@@ -62,28 +71,68 @@
                 <i data-lucide="chevron-down" class="seta-recolher"></i>
             </summary>
             <div class="grade-filtros">
-                <label class="campo"><span>Liquidez mín. (R$) <button type="button" class="info" data-tip="Volume financeiro diário que a ação precisa ter superado em mais de 80% dos pregões do ano anterior. Evita ações quase sem negócios, difíceis de comprar ou vender e com preço pouco confiável." aria-label="Ajuda: liquidez">?</button></span>
-                    <input type="number" id="liq_min" step="100000" onchange="carregarDados()"></label>
-                <label class="campo"><span>P/L máximo <button type="button" class="info" data-tip="Preço dividido pelo lucro por ação. Indica quantos anos de lucro atual equivalem ao preço. Empresas com prejuízo são excluídas." aria-label="Ajuda: P/L">?</button></span>
-                    <input type="number" id="pl_max" step="1" onchange="carregarDados()"></label>
-                <label class="campo"><span>P/VP máximo <button type="button" class="info" data-tip="Preço dividido pelo valor patrimonial por ação. Abaixo de 1, a ação custa menos que o patrimônio contábil." aria-label="Ajuda: P/VP">?</button></span>
-                    <input type="number" id="pvp_max" step="0.1" onchange="carregarDados()"></label>
-                <label class="campo"><span>DY mínimo (%) <button type="button" class="info" data-tip="Dividend Yield: dividendos pagos nos últimos 12 meses divididos pelo preço atual." aria-label="Ajuda: DY">?</button></span>
-                    <input type="number" id="dy_min" step="1" onchange="carregarDados()"></label>
-                <label class="campo"><span>ROE mínimo (%) <button type="button" class="info" data-tip="Retorno sobre o patrimônio: lucro líquido dividido pelo patrimônio dos acionistas." aria-label="Ajuda: ROE">?</button></span>
-                    <input type="number" id="roe_min" step="1" onchange="carregarDados()"></label>
-                <label class="campo"><span>ROIC mínimo (%) <button type="button" class="info" data-tip="Retorno sobre o capital investido: lucro operacional dividido por todo o capital aplicado na operação, inclusive dívidas." aria-label="Ajuda: ROIC">?</button></span>
-                    <input type="number" id="roic_min" step="1" onchange="carregarDados()"></label>
-                <label class="campo"><span>Margem mín. (%) <button type="button" class="info" data-tip="Margem líquida: parcela da receita que se transforma em lucro." aria-label="Ajuda: margem">?</button></span>
-                    <input type="number" id="margem_min" step="1" onchange="carregarDados()"></label>
-                <label class="campo"><span>Cresc. 5a mín. (%) <button type="button" class="info" data-tip="Crescimento médio anual do lucro por ação nos últimos 5 anos (CAGR)." aria-label="Ajuda: crescimento">?</button></span>
-                    <input type="number" id="cagr_min" step="1" onchange="carregarDados()"></label>
-                <label class="campo"><span>Dívida/Patr. máx. <button type="button" class="info" data-tip="Dívida bruta dividida pelo patrimônio líquido. Mede o endividamento. Empresas com patrimônio negativo são excluídas." aria-label="Ajuda: dívida sobre patrimônio">?</button></span>
-                    <input type="number" id="divida_max" step="0.1" onchange="carregarDados()"></label>
+                <label class="campo">
+                    <span>Liquidez mín. (R$)
+                        <button type="button" class="info" aria-label="Ajuda: liquidez"
+                                data-tip="Volume financeiro diário que a ação precisa ter superado em mais de 80% dos pregões do ano anterior. Evita ações quase sem negócios, difíceis de comprar ou vender e com preço pouco confiável.">?</button></span>
+                    <input type="number" id="liq_min" step="100000" onchange="carregarDados()">
+                </label>
+                <label class="campo">
+                    <span>P/L máximo
+                        <button type="button" class="info" aria-label="Ajuda: P/L"
+                                data-tip="Preço dividido pelo lucro por ação. Indica quantos anos de lucro atual equivalem ao preço. Empresas com prejuízo são excluídas.">?</button></span>
+                    <input type="number" id="pl_max" step="1" onchange="carregarDados()">
+                </label>
+                <label class="campo">
+                    <span>P/VP máximo
+                        <button type="button" class="info" aria-label="Ajuda: P/VP"
+                                data-tip="Preço dividido pelo valor patrimonial por ação. Abaixo de 1, a ação custa menos que o patrimônio contábil.">?</button></span>
+                    <input type="number" id="pvp_max" step="0.1" onchange="carregarDados()">
+                </label>
+                <label class="campo">
+                    <span>DY mínimo (%)
+                        <button type="button" class="info" aria-label="Ajuda: DY"
+                                data-tip="Dividend Yield: dividendos pagos nos últimos 12 meses divididos pelo preço atual.">?</button></span>
+                    <input type="number" id="dy_min" step="1" onchange="carregarDados()">
+                </label>
+                <label class="campo">
+                    <span>ROE mínimo (%)
+                        <button type="button" class="info" aria-label="Ajuda: ROE"
+                                data-tip="Retorno sobre o patrimônio: lucro líquido dividido pelo patrimônio dos acionistas.">?</button></span>
+                    <input type="number" id="roe_min" step="1" onchange="carregarDados()">
+                </label>
+                <label class="campo">
+                    <span>ROIC mínimo (%)
+                        <button type="button" class="info" aria-label="Ajuda: ROIC"
+                                data-tip="Retorno sobre o capital investido: lucro operacional dividido por todo o capital aplicado na operação, inclusive dívidas.">?</button></span>
+                    <input type="number" id="roic_min" step="1" onchange="carregarDados()">
+                </label>
+                <label class="campo">
+                    <span>Margem mín. (%)
+                        <button type="button" class="info" aria-label="Ajuda: margem"
+                                data-tip="Margem líquida: parcela da receita que se transforma em lucro.">?</button></span>
+                    <input type="number" id="margem_min" step="1" onchange="carregarDados()">
+                </label>
+                <label class="campo">
+                    <span>Cresc. 5a mín. (%)
+                        <button type="button" class="info" aria-label="Ajuda: crescimento"
+                                data-tip="Crescimento médio anual do lucro por ação nos últimos 5 anos (CAGR).">?</button></span>
+                    <input type="number" id="cagr_min" step="1" onchange="carregarDados()">
+                </label>
+                <label class="campo">
+                    <span>Dívida/Patr. máx.
+                        <button type="button" class="info"
+                                aria-label="Ajuda: dívida sobre patrimônio"
+                                data-tip="Dívida bruta dividida pelo patrimônio líquido. Mede o endividamento. Empresas com patrimônio negativo são excluídas.">?</button></span>
+                    <input type="number" id="divida_max" step="0.1" onchange="carregarDados()">
+                </label>
             </div>
             <div class="rodape-filtros">
-                <span class="dica">Campo vazio desativa o filtro. Com um filtro preenchido, a empresa sem esse indicador na API (N/D) sai da lista, pois não há como confirmar que ela cumpre o limite.</span>
-                <button class="link" onclick="restaurarPadrao()"><i data-lucide="rotate-ccw"></i> Restaurar padrão</button>
+                <span class="dica">Campo vazio desativa o filtro. Com um filtro preenchido, a
+                    empresa sem esse indicador na API (N/D) sai da lista, pois não há como
+                    confirmar que ela cumpre o limite.</span>
+                <button class="link" onclick="restaurarPadrao()"><i data-lucide="rotate-ccw"></i>
+                    Restaurar padrão</button>
             </div>
         </details>
 
@@ -93,12 +142,17 @@
                 <div class="atualizacao">
                     <span class="contagem"><strong id="contagem-acoes">-</strong> ações</span>
                     <span id="status-dados" class="status" aria-live="polite"></span>
-                    <button id="botao-atualizar" class="botao-icone pequeno" onclick="carregarDados(true)"
-                            title="Buscar os dados mais recentes agora" aria-label="Atualizar dados"><i data-lucide="refresh-cw"></i></button>
+                    <button id="botao-atualizar" class="botao-icone pequeno"
+                            onclick="carregarDados(true)" aria-label="Atualizar dados"
+                            title="Buscar os dados mais recentes agora">
+                        <i data-lucide="refresh-cw"></i></button>
                 </div>
                 <div class="menu-colunas">
-                    <span class="dica dica-clique">Clique em uma ação para abrir a análise em nova aba</span>
-                    <button id="botao-colunas" class="botao-secundario" onclick="alternarMenuColunas(event)" aria-haspopup="true" aria-expanded="false">
+                    <span class="dica dica-clique">Clique em uma ação para abrir a análise em
+                        nova aba</span>
+                    <button id="botao-colunas" class="botao-secundario"
+                            onclick="alternarMenuColunas(event)" aria-haspopup="true"
+                            aria-expanded="false">
                         <i data-lucide="columns-3"></i> Colunas</button>
                     <div id="lista-colunas" class="lista-colunas" hidden></div>
                 </div>
@@ -112,26 +166,31 @@
             <div class="paginacao">
                 <span id="info-paginacao">-</span>
                 <div>
-                    <button class="botao-icone" onclick="mudarPagina(-1)" aria-label="Página anterior"><i data-lucide="chevron-left"></i></button>
+                    <button class="botao-icone" onclick="mudarPagina(-1)"
+                            aria-label="Página anterior"><i data-lucide="chevron-left"></i></button>
                     <span id="pagina-atual">1</span>
-                    <button class="botao-icone" onclick="mudarPagina(1)" aria-label="Próxima página"><i data-lucide="chevron-right"></i></button>
+                    <button class="botao-icone" onclick="mudarPagina(1)"
+                            aria-label="Próxima página"><i data-lucide="chevron-right"></i></button>
                 </div>
             </div>
         </div>
 
         <!-- Exceção temporária: usado apenas nos testes de backtesting e removido depois -->
         <details class="teste">
-            <summary><i data-lucide="flask-conical"></i> Modo de teste: data de referência (backtesting)</summary>
+            <summary><i data-lucide="flask-conical"></i> Modo de teste: data de referência
+                (backtesting)</summary>
             <div class="linha-teste">
                 <input type="date" id="data_ref" onchange="carregarDados()">
-                <button class="botao-secundario" onclick="limparDataReferencia()">Usar dados atuais</button>
+                <button class="botao-secundario"
+                        onclick="limparDataReferencia()">Usar dados atuais</button>
                 <span id="periodo-historico" class="dica"></span>
             </div>
-            <p class="dica">Recalcula o ranking com os dados da API registrados no banco até a data escolhida, sem usar nenhuma informação posterior.</p>
+            <p class="dica">Recalcula o ranking com os dados da API registrados no banco até a data
+                escolhida, sem usar nenhuma informação posterior.</p>
         </details>
     </section>
 
-    <!-- ================= ABA 2: ANÁLISE DETALHADA ================= -->
+    <!-- Aba 2: análise detalhada -->
     <section id="aba-detalhes" class="aba analise">
         <div class="busca">
             <i data-lucide="search"></i>
@@ -156,11 +215,16 @@
             <div class="grafico-topo">
                 <h3 class="titulo">Preço e indicadores técnicos</h3>
                 <div class="periodos" role="radiogroup" aria-label="Período do gráfico">
-                    <button class="periodo" data-periodo="30 Dias" onclick="selecionarPeriodo('30 Dias')">30D</button>
-                    <button class="periodo" data-periodo="6 Meses" onclick="selecionarPeriodo('6 Meses')">6M</button>
-                    <button class="periodo ativa" data-periodo="1 Ano" onclick="selecionarPeriodo('1 Ano')">1A</button>
-                    <button class="periodo" data-periodo="5 Anos" onclick="selecionarPeriodo('5 Anos')">5A</button>
-                    <button class="periodo" data-periodo="10 Anos" onclick="selecionarPeriodo('10 Anos')">10A</button>
+                    <button class="periodo" data-periodo="30 Dias"
+                            onclick="selecionarPeriodo('30 Dias')">30D</button>
+                    <button class="periodo" data-periodo="6 Meses"
+                            onclick="selecionarPeriodo('6 Meses')">6M</button>
+                    <button class="periodo ativa" data-periodo="1 Ano"
+                            onclick="selecionarPeriodo('1 Ano')">1A</button>
+                    <button class="periodo" data-periodo="5 Anos"
+                            onclick="selecionarPeriodo('5 Anos')">5A</button>
+                    <button class="periodo" data-periodo="10 Anos"
+                            onclick="selecionarPeriodo('10 Anos')">10A</button>
                 </div>
                 <input type="hidden" id="periodo-grafico" value="1 Ano">
             </div>
@@ -168,20 +232,43 @@
             <div id="grafico-precos"></div>
             <details class="como-ler-detalhes">
                 <summary>Como ler o gráfico</summary>
-            <div class="como-ler">
-                <div><span class="legenda-cor" style="background:linear-gradient(90deg,#16c784 50%,#ea3943 50%)"></span>
-                    <b>Candles</b><p>Cada barra é um pregão (ou uma semana em 5A e 10A). Verde: fechou acima da abertura; vermelho: abaixo. As linhas finas mostram a máxima e a mínima.</p></div>
-                <div><span class="legenda-cor" style="background:linear-gradient(90deg,#f59e0b 50%,#60a5fa 50%)"></span>
-                    <b>Médias móveis</b><p>Laranja: média de 50 pregões (tendência curta); azul: de 200 pregões (tendência longa). Em 5A e 10A, 10 e 40 semanas. Preço acima das médias indica tendência de alta.</p></div>
-                <div><span class="legenda-cor" style="background:#2a3448"></span>
-                    <b>Volume</b><p>Barras no rodapé do gráfico: quanto foi negociado. Movimentos com volume alto são mais relevantes do que com volume baixo.</p></div>
-                <div><span class="legenda-cor" style="background:#a78bfa"></span>
-                    <b>IFR (14)</b><p>Força das altas e baixas recentes, de 0 a 100. Acima de 70: possível sobrecompra; abaixo de 30: possível sobrevenda.</p></div>
-                <div><span class="legenda-cor" style="background:repeating-linear-gradient(90deg,#cbd5e1 0 4px,transparent 4px 7px)"></span>
-                    <b>Ibovespa</b><p>Linha pontilhada: o índice da bolsa ajustado para começar no mesmo preço da ação. Ação acima da linha: foi melhor que o mercado no período.</p></div>
-            </div>
+                <div class="como-ler">
+                    <div>
+                        <span class="legenda-cor legenda-candles"></span>
+                        <b>Candles</b>
+                        <p>Cada barra é um pregão (ou uma semana em 5A e 10A). Verde: fechou acima
+                            da abertura; vermelho: abaixo. As linhas finas mostram a máxima e a
+                            mínima.</p>
+                    </div>
+                    <div>
+                        <span class="legenda-cor legenda-medias"></span>
+                        <b>Médias móveis</b>
+                        <p>Laranja: média de 50 pregões (tendência curta); azul: de 200 pregões
+                            (tendência longa). Em 5A e 10A, 10 e 40 semanas. Preço acima das médias
+                            indica tendência de alta.</p>
+                    </div>
+                    <div>
+                        <span class="legenda-cor legenda-volume"></span>
+                        <b>Volume</b>
+                        <p>Barras no rodapé do gráfico: quanto foi negociado. Movimentos com volume
+                            alto são mais relevantes do que com volume baixo.</p>
+                    </div>
+                    <div>
+                        <span class="legenda-cor legenda-ifr"></span>
+                        <b>IFR (14)</b>
+                        <p>Força das altas e baixas recentes, de 0 a 100. Acima de 70: possível
+                            sobrecompra; abaixo de 30: possível sobrevenda.</p>
+                    </div>
+                    <div>
+                        <span class="legenda-cor legenda-ibovespa"></span>
+                        <b>Ibovespa</b>
+                        <p>Linha pontilhada: o índice da bolsa ajustado para começar no mesmo preço
+                            da ação. Ação acima da linha: foi melhor que o mercado no período.</p>
+                    </div>
+                </div>
             </details>
-            <p class="dica">A análise técnica é apenas ilustrativa e não entra nos rankings, que usam somente os indicadores fundamentalistas.</p>
+            <p class="dica">A análise técnica é apenas ilustrativa e não entra nos rankings, que
+                usam somente os indicadores fundamentalistas.</p>
         </div>
 
         <div id="evolucao-container"></div>
@@ -189,7 +276,10 @@
 </main>
 
 <footer class="rodape">
-    <p>Plataforma de caráter exclusivamente educacional. As informações exibidas não constituem recomendação de investimento nem relatório de análise (Resolução CVM nº 20/2021). As decisões de investimento e seus resultados são de responsabilidade exclusiva do usuário. Rentabilidade passada não garante rentabilidade futura.</p>
+    <p>Plataforma de caráter exclusivamente educacional. As informações exibidas não constituem
+        recomendação de investimento nem relatório de análise (Resolução CVM nº 20/2021). As
+        decisões de investimento e seus resultados são de responsabilidade exclusiva do usuário.
+        Rentabilidade passada não garante rentabilidade futura.</p>
 </footer>
 
 </body>

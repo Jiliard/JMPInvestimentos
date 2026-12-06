@@ -1,18 +1,7 @@
 """
-Servidor Flask do JMP Investimentos.
-
-Os dados das ações ficam em memória. Ao subir, o servidor busca no TradingView e no
-banco (Supabase) ao mesmo tempo e usa o que chegar primeiro. Dados com mais de
-5 minutos são atualizados em segundo plano, e cada coleta é gravada no banco
-(última coleta para a primeira carga e registro diário por pregão para o backtesting).
-
-Rotas:
-    GET /api/rankings           ranking por método e filtros (?data=AAAA-MM-DD usa o histórico)
-    GET /api/historico/periodo  primeiro e último pregão registrados
-    GET /api/tickers            lista de tickers para a busca
-    GET /api/analise            ficha da empresa, gráfico de preços e comparação com o setor
-    GET /api/saude              chamada pelas rotinas agendadas; mantém o servidor ativo
-    GET /api/coletar            coleta e grava agora (rotina cron.yml)
+Servidor Flask do JMP Investimentos: páginas estáticas e API dos rankings e da análise.
+Os dados das ações ficam em memória e são atualizados em segundo plano pelo TradingView;
+cada coleta é gravada no banco (Supabase), que serve de reserva e de base do backtesting.
 """
 
 import logging
@@ -34,17 +23,20 @@ import estrategias
 import rotina_diaria
 from database import numero_ou_none
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+logging.basicConfig(level=logging.INFO,
+                    format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
 log = logging.getLogger(__name__)
 
 app = Flask(__name__)
-CORS(app, expose_headers=["X-Data-Base"])   # o front-end na Vercel lê a data dos dados neste cabeçalho
+# O front-end na Vercel lê a data dos dados neste cabeçalho
+CORS(app, expose_headers=["X-Data-Base"])
 
-IDADE_MAXIMA = timedelta(minutes=5)          # dados mais velhos são atualizados em segundo plano
+IDADE_MAXIMA = timedelta(minutes=5)   # dados mais velhos são atualizados em segundo plano
+LIMITE_TAREFA_MIN = 15                # minutos sem terminar para uma tarefa ser dada como presa
 ARQUIVOS_PUBLICOS = {"index.html", "script.js", "style.css", "favicon.svg"}
 URL_LOGOS = "https://raw.githubusercontent.com/thefintz/icones-b3/main/icones/"
 
-# Estado em memória (compartilhado entre as threads do servidor)
+# Estado em memória, compartilhado entre as threads do servidor
 _cache = {
     "df": None,                  # última coleta das ações
     "gravou_no_banco": False,    # a última coleta foi gravada com sucesso
@@ -53,8 +45,7 @@ _cache = {
 _cache_historico = {}            # data de referência -> (DataFrame, pregão usado)
 _cache_liquidez = {}             # ano -> (registros do critério do NEFIN, momento da leitura)
 _cache_graficos = {}             # (ticker, período) -> (gráfico, momento da busca)
-_tarefas = {}                    # tarefas em segundo plano em andamento: chave -> início e thread
-LIMITE_TAREFA_MIN = 15           # minutos sem terminar para uma tarefa ser dada como presa
+_tarefas = {}                    # tarefas em segundo plano: chave -> início e thread
 _lock_tarefas = threading.Lock()
 _lock_primeira_carga = threading.Lock()
 _lock_coleta = threading.Lock()
@@ -65,7 +56,8 @@ _lock_cache = threading.Lock()   # troca de _cache["df"] entre a coleta e a leit
 # AUXILIARES
 # =============================================================================
 def _para_json(df):
-    df = df.drop(columns=["updated_at", "data"], errors="ignore").replace([np.inf, -np.inf], np.nan)
+    df = df.drop(columns=["updated_at", "data"], errors="ignore")
+    df = df.replace([np.inf, -np.inf], np.nan)
     return df.astype(object).where(df.notna(), None).to_dict(orient="records")
 
 
@@ -77,15 +69,15 @@ def _montar_df(registros):
 
 
 def _ler_filtros(args):
-    """Parâmetro ausente usa o padrão (liquidez de R$ 500 mil); parâmetro vazio desliga o filtro."""
-    return {chave: (padrao if chave not in args else numero_ou_none(args.get(chave)))
+    """Parâmetro ausente usa o padrão (liquidez de R$ 500 mil); vazio desliga o filtro."""
+    return {chave: padrao if chave not in args else numero_ou_none(args.get(chave))
             for chave, padrao in estrategias.FILTROS_PADRAO.items()}
 
 
 def _liquidez(ano):
     """
-    Critério de liquidez do NEFIN gravado para `ano` (relido a cada hora: a rotina completa as faltas).
-    Leitura vazia não fica guardada: o cálculo pode terminar logo depois e deve aparecer na hora.
+    Critério de liquidez do NEFIN de `ano`, relido a cada hora (a rotina completa as faltas).
+    Leitura vazia não fica guardada: o cálculo pode terminar logo depois.
     """
     registros, lido_em = _cache_liquidez.get(ano, (None, None))
     if not registros or database.agora_b3() - lido_em > timedelta(hours=1):
@@ -95,7 +87,7 @@ def _liquidez(ano):
 
 
 def _com_liquidez(df, data_ref):
-    """Anexa o critério de liquidez do ano anterior a `data_ref`. (DataFrame, True se havia o critério)."""
+    """Anexa a liquidez do ano anterior a `data_ref`: (DataFrame, True se havia o critério)."""
     registros = _liquidez(data_ref.year - 1)
     return estrategias.anexar_liquidez(df, registros), bool(registros)
 
@@ -115,8 +107,8 @@ def _em_pregao(momento):
 def _em_segundo_plano(chave, funcao, *args):
     """
     Executa `funcao` em outra thread, no máximo uma vez por chave ao mesmo tempo. Uma tarefa
-    que passa de LIMITE_TAREFA sem terminar é dada como presa: o log mostra onde ela parou
-    e uma nova é iniciada (antes, uma tarefa presa impedia as seguintes até o servidor reiniciar).
+    que passa de LIMITE_TAREFA_MIN sem terminar é dada como presa: o log mostra onde ela
+    parou e uma nova é iniciada, para que não bloqueie as seguintes.
     """
     with _lock_tarefas:
         anterior = _tarefas.get(chave)
@@ -125,8 +117,10 @@ def _em_segundo_plano(chave, funcao, *args):
             if minutos < LIMITE_TAREFA_MIN:
                 return
             quadro = sys._current_frames().get(anterior["thread"])
-            onde = "".join(traceback.format_stack(quadro)[-6:]) if quadro else "a thread já terminou"
-            log.warning(f"Tarefa {chave} sem terminar há {minutos:.0f} min; iniciando outra. Parada em:\n{onde}")
+            onde = ("".join(traceback.format_stack(quadro)[-6:]) if quadro
+                    else "a thread já terminou")
+            log.warning(f"Tarefa {chave} sem terminar há {minutos:.0f} min; "
+                        f"iniciando outra. Parada em:\n{onde}")
         registro = {"inicio": time.monotonic(), "thread": None}
         _tarefas[chave] = registro
 
@@ -138,7 +132,8 @@ def _em_segundo_plano(chave, funcao, *args):
             log.exception(f"Falha na tarefa em segundo plano {chave}")
         finally:
             with _lock_tarefas:
-                if _tarefas.get(chave) is registro:   # uma tarefa presa substituída não apaga a nova
+                # Uma tarefa presa que foi substituída não apaga o registro da nova
+                if _tarefas.get(chave) is registro:
                     del _tarefas[chave]
 
     threading.Thread(target=tarefa, daemon=True).start()
@@ -172,7 +167,7 @@ def _carregar_do_banco():
     except Exception:
         log.exception("Falha ao carregar a última coleta do banco")
         return
-    with _lock_cache:                 # não substitui uma coleta do TradingView que chegou antes
+    with _lock_cache:   # não substitui uma coleta do TradingView que chegou antes
         if df is not None and _cache["df"] is None:
             _cache["df"] = df
 
@@ -181,7 +176,6 @@ def _primeira_carga(limite_segundos=60):
     """
     Servidor recém-iniciado: busca no TradingView e no banco ao mesmo tempo e responde
     assim que um dos dois põe os dados na memória, sem esperar a gravação no banco.
-    O banco também serve de reserva se o TradingView falhar.
     """
     banco = threading.Thread(target=_carregar_do_banco, daemon=True)
     banco.start()
@@ -189,14 +183,14 @@ def _primeira_carga(limite_segundos=60):
     prazo = time.monotonic() + limite_segundos
     while _cache["df"] is None and time.monotonic() < prazo:
         if not banco.is_alive() and "acoes" not in _tarefas:
-            break                     # os dois terminaram sem dados
+            break   # os dois terminaram sem dados
         time.sleep(0.2)
 
 
 def dados_atuais():
     """Últimos dados em memória; se estiverem velhos, atualiza em segundo plano."""
     if _cache["df"] is None:
-        with _lock_primeira_carga:          # vários acessos simultâneos disparam uma só carga
+        with _lock_primeira_carga:   # vários acessos simultâneos disparam uma só carga
             if _cache["df"] is None:
                 _primeira_carga()
 
@@ -224,8 +218,9 @@ def dados_historicos(data_ref):
     if data_ref not in _cache_historico:
         registros, pregao = database.ler_historico(data_ref)
         resultado = (_montar_df(registros) if registros else pd.DataFrame(), pregao)
+        # O registro do pregão mais recente ainda pode mudar: não fica guardado
         if pregao is None or pregao >= database.pregao_de(database.agora_b3()):
-            return resultado             # o registro do pregão mais recente ainda pode mudar: não guarda
+            return resultado
         _cache_historico[data_ref] = resultado
     return _cache_historico[data_ref]
 
@@ -235,12 +230,12 @@ def _registrar_complementos(dia):
     if rotina_diaria.registrar_complementos():
         _cache["complementos_em"] = dia
     else:
-        log.warning("Ibovespa e eventos não gravados; nova tentativa na próxima chamada da rotina.")
+        log.warning("Ibovespa e eventos não gravados; "
+                    "nova tentativa na próxima chamada da rotina.")
 
 
 def _ao_iniciar():
-    """Prepara o banco e carrega os dados fora da importação do módulo
-    (feito na importação, travava o gunicorn além do limite de 30 s)."""
+    # Fora da importação do módulo: feito nela, travava o gunicorn além do limite de 30 s
     database.inicializar_banco()
     dados_atuais()
     _em_segundo_plano("liquidez", rotina_diaria.registrar_liquidez_anual)
@@ -285,7 +280,8 @@ def rankings():
         if pregao is None:
             inicio, _ = database.periodo_historico()
             if inicio:
-                return _erro(f"Não há pregão registrado até {data_ref:%d/%m/%Y}. O histórico começa em {inicio:%d/%m/%Y}.", 404)
+                return _erro(f"Não há pregão registrado até {data_ref:%d/%m/%Y}. "
+                             f"O histórico começa em {inicio:%d/%m/%Y}.", 404)
             return _erro("O histórico ainda está vazio.", 404)
         data_base = pregao.isoformat()
         dia = pregao
@@ -295,8 +291,9 @@ def rankings():
         df = dados_atuais()
         if df is None or df.empty:
             return jsonify([])
-        data_base = f"{df['updated_at'].max():%Y-%m-%dT%H:%M}"
-        dia = df["updated_at"].max().date()
+        momento = df["updated_at"].max()
+        data_base = f"{momento:%Y-%m-%dT%H:%M}"
+        dia = momento.date()
 
     filtros = _ler_filtros(request.args)
     df, tem_liquidez = _com_liquidez(df, dia)
@@ -323,13 +320,14 @@ def tickers():
 @app.route("/api/saude")
 def saude():
     """
-    Chamada a cada 10 minutos pela rotina do Supabase (pg_cron) e pelo manter_acordado.yml,
-    o que impede o servidor gratuito de dormir. No pregão, coleta se os dados tiverem mais
-    de 20 minutos; depois das 19h dos dias úteis, grava uma vez o Ibovespa e os eventos.
+    Chamada a cada 10 min pelo pg_cron do Supabase e pelo manter_acordado.yml, o que impede
+    o servidor gratuito de dormir. No pregão, coleta se os dados tiverem mais de 20 min;
+    depois das 19h dos dias úteis, grava uma vez o Ibovespa e os eventos.
     """
     df = _cache["df"]
     agora = database.agora_b3()
-    if _em_pregao(agora) and (df is None or agora - df["updated_at"].max() > timedelta(minutes=20)):
+    if _em_pregao(agora) and (df is None
+                              or agora - df["updated_at"].max() > timedelta(minutes=20)):
         _em_segundo_plano("acoes", _coletar_acoes)
     if agora.weekday() < 5 and agora.hour >= 19 and _cache["complementos_em"] != agora.date():
         _em_segundo_plano("complementos", _registrar_complementos, agora.date())
@@ -338,10 +336,7 @@ def saude():
 
 @app.route("/api/coletar")
 def coletar():
-    """
-    Coleta e grava agora, respondendo se deu certo (usada pela rotina cron.yml).
-    Se a última coleta tem menos de 5 minutos, apenas confirma.
-    """
+    """Coleta e grava agora (rotina cron.yml); se a última tem menos de 5 min, só confirma."""
     df = atualizar_agora(IDADE_MAXIMA)
     if df is None:
         return _erro("A API do TradingView não retornou dados.", 503)
@@ -360,10 +355,12 @@ PERIODOS = {"30 Dias": (31, False), "6 Meses": (183, False), "1 Ano": (366, Fals
             "5 Anos": (1827, True), "10 Anos": (3653, True)}
 DIAS_AQUECIMENTO = 300   # dias extras para as médias e o IFR já começarem calculados
 
-# Indicadores comparados com o setor e com a B3. Nas medidas de preço, a mediana usa
+# Indicadores comparados com o setor e com a B3. Nos múltiplos de preço, a mediana usa
 # só valores positivos (P/L ou EBIT/EV negativo indica prejuízo, não ação barata).
 COMPARADOS = ["pl", "pvp", "ebit_ev", "dy", "roe", "roic", "margem", "divida_patrimonio"]
 MULTIPLOS = {"pl", "pvp", "ebit_ev"}
+COLUNAS_GRAFICO = ("open", "high", "low", "close", "volume", "ifr",
+                   "media_curta", "media_longa", "ibov", "ibov_base")
 
 
 def _montar_grafico(ticker, periodo):
@@ -380,31 +377,37 @@ def _montar_grafico(ticker, periodo):
         return None
     ibov = coleta.buscar_cotacoes_yahoo("^BVSP", inicio, fim, intervalo)
 
+    def media_wilder(serie):
+        return serie.ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+
     variacao = df["close"].diff()
-    ganho = variacao.clip(lower=0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
-    perda = (-variacao.clip(upper=0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+    ganho = media_wilder(variacao.clip(lower=0))
+    perda = media_wilder(-variacao.clip(upper=0))
     df["ifr"] = (100 - 100 / (1 + ganho / perda)).where(perda > 0, 100.0).where(ganho.notna())
 
     curta, longa = (10, 40) if semanal else (50, 200)
     df["media_curta"] = df["close"].rolling(curta).mean()
     df["media_longa"] = df["close"].rolling(longa).mean()
 
-    df = df[df["date"] >= datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=dias)].copy()
+    desde = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=dias)
+    df = df[df["date"] >= desde].copy()
     if df.empty:
         return None
     df["dia"] = df["date"].dt.strftime("%Y-%m-%d")
 
     # Ibovespa alinhado pelas datas da ação e rebaseado para começar no mesmo preço dela,
-    # para que as duas linhas mostrem a variação no período na mesma escala.
+    # para que as duas linhas mostrem a variação no período na mesma escala
     df["ibov"] = np.nan
     if not ibov.empty:
-        pontos = ibov.assign(dia=ibov["date"].dt.strftime("%Y-%m-%d")).drop_duplicates("dia", keep="last")
+        pontos = (ibov.assign(dia=ibov["date"].dt.strftime("%Y-%m-%d"))
+                  .drop_duplicates("dia", keep="last"))
         df["ibov"] = df["dia"].map(pontos.set_index("dia")["close"])
     base = df["ibov"].dropna()
-    df["ibov_base"] = df["ibov"] / base.iloc[0] * df.loc[base.index[0], "close"] if len(base) else np.nan
+    df["ibov_base"] = (df["ibov"] / base.iloc[0] * df.loc[base.index[0], "close"]
+                       if len(base) else np.nan)
 
-    colunas = ("open", "high", "low", "close", "volume", "ifr", "media_curta", "media_longa", "ibov", "ibov_base")
-    return {"datas": df["dia"].tolist(), **{c: [numero_ou_none(v) for v in df[c]] for c in colunas}}
+    return {"datas": df["dia"].tolist(),
+            **{c: [numero_ou_none(v) for v in df[c]] for c in COLUNAS_GRAFICO}}
 
 
 def _atualizar_grafico(ticker, periodo):
@@ -418,7 +421,7 @@ def _atualizar_grafico(ticker, periodo):
 def _comparativo(df, item):
     """Medianas do setor e da B3, entre as ações que atendem à liquidez mínima padrão."""
     df, tem_liquidez = _com_liquidez(df, df["updated_at"].max().date())
-    base = estrategias.uma_acao_por_empresa(df)     # PETR3 e PETR4 contam como uma empresa
+    base = estrategias.uma_acao_por_empresa(df)   # PETR3 e PETR4 contam como uma empresa
     if tem_liquidez:
         base = estrategias.aplicar_filtros(base, estrategias.FILTROS_PADRAO)
     setor = base[base["setor"] == item["setor"]]
@@ -428,7 +431,8 @@ def _comparativo(df, item):
         return numero_ou_none((valores[valores > 0] if coluna in MULTIPLOS else valores).median())
 
     return {"empresas_setor": len(setor), "empresas_mercado": len(base),
-            "indicadores": {c: {"setor": mediana(setor, c), "mercado": mediana(base, c)} for c in COMPARADOS}}
+            "indicadores": {c: {"setor": mediana(setor, c), "mercado": mediana(base, c)}
+                            for c in COMPARADOS}}
 
 
 @app.route("/api/analise")
@@ -447,8 +451,9 @@ def analise():
     item = empresa.iloc[0]
 
     fundamentos = {c: numero_ou_none(item[c]) for c in database.COLUNAS_NUMERICAS + ["ebit_ev"]}
+    busca_ri = quote_plus(f"RI Relações com Investidores {item['nome']}")
     fundamentos["links"] = {
-        "site_ri": "https://www.google.com/search?q=" + quote_plus(f"RI Relações com Investidores {item['nome']}"),
+        "site_ri": "https://www.google.com/search?q=" + busca_ri,
         "tradingview": f"https://br.tradingview.com/symbols/BMFBOVESPA-{ticker}/",
     }
 
@@ -463,7 +468,8 @@ def analise():
     historico = [{"dia": r["dia"].isoformat(), **{c: numero_ou_none(r[c]) for c in r if c != "dia"}}
                  for r in database.ler_historico_acao(ticker)]
 
-    return jsonify({"ticker": ticker, "nome": item["nome"], "setor": item["setor"], "logo": item["logo"],
+    return jsonify({"ticker": ticker, "nome": item["nome"], "setor": item["setor"],
+                    "logo": item["logo"],
                     "excluida_greenblatt": bool(estrategias.excluida_greenblatt(empresa).iloc[0]),
                     "fundamentos": fundamentos, "grafico": grafico,
                     "comparativo": _comparativo(df, item), "historico": historico})

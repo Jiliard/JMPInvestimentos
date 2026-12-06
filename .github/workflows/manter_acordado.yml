@@ -1,9 +1,8 @@
 name: Manter servidor acordado
 
-# O plano gratuito do Render "dorme" após ~15 min sem acesso, e acordar leva de
-# 30 a 60 s. Este acesso a cada 10 min mantém o servidor ligado.
-# Obs.: o GitHub pode atrasar execuções agendadas em alguns minutos e desativa
-# agendamentos após 60 dias sem commits no repositório.
+# O plano gratuito do Render "dorme" após ~15 min sem acesso (acordar leva até 1 min).
+# Este acesso a cada 10 min mantém o servidor ligado. O GitHub desativa agendamentos
+# após 60 dias sem commits no repositório.
 
 on:
   schedule:
