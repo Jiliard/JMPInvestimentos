@@ -1,5 +1,5 @@
 """
-Acompanhamento mensal do backtesting (Seção 3.5.2 da monografia).
+Acompanhamento mensal do backtesting descrito na monografia.
 
 No primeiro pregão do histórico (16/11/2026), forma-se para cada estratégia uma carteira
 com as dez primeiras ações do ranking padrão da plataforma (liquidez mínima de R$ 500 mil

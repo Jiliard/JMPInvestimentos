@@ -73,7 +73,7 @@ CAMPOS_TRADINGVIEW = [
 # e a empresa entra pelas classes ON/PN (TAEE3, TAEE4).
 PADRAO_TICKER = re.compile(r"[A-Z0-9]{4}\d{1,2}")
 
-# Fundos ficam fora do escopo (Seção 1.6 da monografia): FIIs, FIAGROs, FICs, FIPs e
+# Fundos ficam fora do escopo da monografia: FIIs, FIAGROs, FICs, FIPs e
 # FISETs negociados com final 11, que não têm balanço de empresa.
 INDUSTRIAS_FORA_DO_ESCOPO = {"Real Estate Investment Trusts", "Investment Trusts/Mutual Funds"}
 PADRAO_FUNDO = re.compile(r"\b(fundos?|fic|fiset)\b", re.IGNORECASE)
@@ -133,7 +133,7 @@ def _montar_acao(campos):
         "pvp": _numero(campos["price_book_fq"]),
         "lpa": _numero(campos["earnings_per_share_basic_ttm"]),
         "vpa": _numero(campos["book_value_per_share_fq"]),
-        # Graham usa o lucro médio dos três últimos anos (Equação 1 da monografia)
+        # Graham usa o lucro médio dos três últimos anos (fórmula de Graham)
         "lpa_anos": lpa_anos,
         "lpa_medio_3a": float(np.mean(lpa_anos)) if lpa_anos else np.nan,
         "dy": dy,

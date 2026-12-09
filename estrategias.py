@@ -1,10 +1,10 @@
 """
-Filtros e métodos de ranqueamento (Seção 2.5 e Quadro 2 da monografia).
+Filtros e métodos de ranqueamento descritos na monografia.
 
-    Graham      Preço Justo = √(22,5 × LPA médio 3 anos × VPA)   Equações (1) e (2)
-    Bazin       Preço Teto = DPA 12m ÷ 0,06 (só DY ≥ 6%)          Equação (3)
-    Greenblatt  Posição(ROIC) + Posição(EBIT/EV)                  Equação (4)
-    Lynch       PEG = P/L ÷ crescimento do lucro (%)              Equação (5)
+    Graham      Preço Justo = √(22,5 × LPA médio 3 anos × VPA)
+    Bazin       Preço Teto = DPA 12m ÷ 0,06 (só DY ≥ 6%)
+    Greenblatt  Posição(ROIC) + Posição(EBIT/EV)
+    Lynch       PEG = P/L ÷ crescimento do lucro (%)
 
 Cada método aplica só as regras do seu autor. O único filtro preenchido por padrão é a
 liquidez mínima, que segue o critério do NEFIN (FEA-USP): volume diário acima de R$ 500 mil

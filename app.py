@@ -322,12 +322,20 @@ def saude():
     """
     Chamada a cada 10 min pelo pg_cron do Supabase e pelo manter_acordado.yml, o que impede
     o servidor gratuito de dormir. No pregão, coleta se os dados tiverem mais de 20 min;
-    depois das 19h dos dias úteis, grava uma vez o Ibovespa e os eventos.
+    depois das 19h dos dias úteis, coleta uma vez para tornar definitivo o registro do
+    pregão e grava uma vez o Ibovespa e os eventos.
     """
     df = _cache["df"]
     agora = database.agora_b3()
-    if _em_pregao(agora) and (df is None
-                              or agora - df["updated_at"].max() > timedelta(minutes=20)):
+    ultima = None if df is None else df["updated_at"].max()
+    if _em_pregao(agora):
+        coletar = ultima is None or agora - ultima > timedelta(minutes=20)
+    else:   # depois das 19h: falta a coleta que torna o registro definitivo?
+        hora_definitivo = datetime.combine(
+            agora.date(), datetime.strptime(database.HORA_REGISTRO_DEFINITIVO, "%H:%M").time())
+        coletar = (agora.weekday() < 5 and agora >= hora_definitivo
+                   and (ultima is None or ultima < hora_definitivo))
+    if coletar:
         _em_segundo_plano("acoes", _coletar_acoes)
     if agora.weekday() < 5 and agora.hour >= 19 and _cache["complementos_em"] != agora.date():
         _em_segundo_plano("complementos", _registrar_complementos, agora.date())

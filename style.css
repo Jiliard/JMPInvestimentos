@@ -269,6 +269,7 @@ td:first-child > .celula-link { justify-content: center; }
 tbody tr:hover td { background: var(--superficie-2); }
 th.coluna-metodo { background: var(--marca-cabecalho); color: #8ff0c6; }
 td.coluna-metodo { background: rgba(22, 199, 132, .045); }
+td.calculo { color: var(--texto-2); font-size: 12px; white-space: nowrap; }
 .posicao {
     display: inline-block; min-width: 30px; padding: 1px 6px; border-radius: 6px;
     background: var(--superficie-3); color: var(--texto); font-size: 12px; font-weight: 600;

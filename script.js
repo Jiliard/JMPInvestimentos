@@ -220,8 +220,10 @@ preferencias.colunas ||= colunasPadrao();
 const salvarPreferencias = () => gravarArmazenado(CHAVE_PREFERENCIAS, preferencias);
 
 // Cada método: o balão do botão (fórmula, o que busca, regra e ordem do ranking)
-// e as duas colunas que mostram o resultado na tabela
+// e as três colunas da tabela: o resultado, a posição no critério e o cálculo com os
+// dados informados pela API (a plataforma não recalcula indicadores)
 const resultado = (titulo, valor, dica, classe = () => '') => ({ titulo, valor, dica, classe });
+const calculo = (valor, dica) => resultado('Cálculo', valor, dica, () => 'calculo');
 const METODOS = {
     graham: {
         balao: {
@@ -234,6 +236,8 @@ const METODOS = {
                 'Maior preço com P/L × P/VP até 22,5'),
             resultado('Margem de Segurança', i => pct(i.potencial),
                 'Quanto o preço justo está acima da cotação', i => cor(i.potencial)),
+            calculo(i => `√(22,5 × ${num(i.lpa_medio_3a, 4)} × ${num(i.vpa, 4)}) ÷ ${num(i.preco)} − 1`,
+                '√(22,5 × LPA médio de 3 anos × VPA) ÷ cotação − 1'),
         ],
     },
     bazin: {
@@ -247,6 +251,8 @@ const METODOS = {
                 'Preço máximo para render 6% ao ano'),
             resultado('Desconto ao Teto', i => pct(i.potencial),
                 'Quanto o preço teto está acima da cotação', i => cor(i.potencial)),
+            calculo(i => `(${num(i.dpa_12m, 4)} ÷ 6%) ÷ ${num(i.preco)} − 1`,
+                '(dividendos por ação de 12 meses ÷ 6%) ÷ cotação − 1'),
         ],
     },
     greenblatt: {
@@ -261,6 +267,8 @@ const METODOS = {
             resultado('Posições ROIC + EBIT/EV',
                 i => `${num(i.pos_roic, 0)}º + ${num(i.pos_ebit_ev, 0)}º`,
                 'Posição no ranking de ROIC + posição no de EBIT/EV'),
+            calculo(i => `ROIC ${pct(i.roic, 2)} (${num(i.pos_roic, 0)}º) + EBIT/EV ${pct(i.ebit_ev, 2)} (${num(i.pos_ebit_ev, 0)}º)`,
+                'Valor de cada indicador e a posição que ele dá à ação'),
         ],
     },
     lynch: {
@@ -274,6 +282,8 @@ const METODOS = {
                 'P/L dividido pelo crescimento'),
             resultado('Crescimento (CAGR)', i => `${pct(i.crescimento)} a.a.`,
                 'Crescimento anual do lucro por ação em 5 anos', i => cor(i.crescimento)),
+            calculo(i => `${num(i.pl, 4)} ÷ ${num(i.crescimento * 100, 4)}`,
+                'P/L ÷ crescimento anual do lucro (%)'),
         ],
     },
 };
@@ -311,7 +321,7 @@ function selecionarEstrategia(metodo) {
     carregarDados();
 }
 
-// Colunas da tabela: a cotação (se marcada), as duas do método (sempre) e as demais marcadas
+// Colunas da tabela: a cotação (se marcada), as três do método (sempre) e as demais marcadas
 const colunasVisiveis = () => COLUNAS_OPCIONAIS.filter(c => preferencias.colunas.includes(c.id));
 
 function colunasDaTabela() {
@@ -415,7 +425,7 @@ function descreverData(dataBase, historico) {
 }
 
 function mensagemTabela(titulo, texto = '', carregando = false) {
-    const colunas = colunasVisiveis().length + 4;   // #, empresa e as duas colunas do método
+    const colunas = colunasVisiveis().length + 5;   // #, empresa e as três colunas do método
     const carregador = carregando ? '<div class="carregador"></div>' : '';
     $('tabela-resultados').tBodies[0].innerHTML = `<tr><td colspan="${colunas}" class="mensagem">
         ${carregador}<h3>${escapar(titulo)}</h3><p>${escapar(texto)}</p></td></tr>`;
