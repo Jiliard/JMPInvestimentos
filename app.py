@@ -218,8 +218,8 @@ def dados_historicos(data_ref):
     if data_ref not in _cache_historico:
         registros, pregao = database.ler_historico(data_ref)
         resultado = (_montar_df(registros) if registros else pd.DataFrame(), pregao)
-        # O registro do pregão mais recente ainda pode mudar: não fica guardado
-        if pregao is None or pregao >= database.pregao_de(database.agora_b3()):
+        # Data de hoje ou registro do pregão mais recente ainda podem mudar: não ficam guardados
+        if pregao is None or data_ref >= database.pregao_de(database.agora_b3()):
             return resultado
         _cache_historico[data_ref] = resultado
     return _cache_historico[data_ref]
@@ -333,8 +333,10 @@ def saude():
     else:   # depois das 19h: falta a coleta que torna o registro definitivo?
         hora_definitivo = datetime.combine(
             agora.date(), datetime.strptime(database.HORA_REGISTRO_DEFINITIVO, "%H:%M").time())
+        # também coleta de novo se a última coleta não foi gravada no banco
         coletar = (agora.weekday() < 5 and agora >= hora_definitivo
-                   and (ultima is None or ultima < hora_definitivo))
+                   and (ultima is None or ultima < hora_definitivo
+                        or not _cache["gravou_no_banco"]))
     if coletar:
         _em_segundo_plano("acoes", _coletar_acoes)
     if agora.weekday() < 5 and agora.hour >= 19 and _cache["complementos_em"] != agora.date():

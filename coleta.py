@@ -266,11 +266,19 @@ def buscar_eventos_yahoo(ticker, dias=40, sem_conexao=None):
     except Exception as erro:
         log.error(f"Falha ao buscar eventos de {ticker}: {erro}")
         return []
-    linhas = [(_data_b3(e["date"]), ticker, "dividendo", _numero(e.get("amount")))
-              for e in (eventos.get("dividends") or {}).values()]
-    linhas += [(_data_b3(e["date"]), ticker, "desdobramento",
-                _razao(_numero(e.get("numerator")), _numero(e.get("denominator"))))
-               for e in (eventos.get("splits") or {}).values()]
+    desdobramentos = [(_data_b3(e["date"]), ticker, "desdobramento",
+                       _razao(_numero(e.get("numerator")), _numero(e.get("denominator"))))
+                      for e in (eventos.get("splits") or {}).values()]
+    # O Yahoo informa o dividendo já dividido pelos desdobramentos posteriores à data ex:
+    # multiplica-se de volta para gravar o valor pago por ação na data ex
+    linhas = []
+    for e in (eventos.get("dividends") or {}).values():
+        data_ex, valor = _data_b3(e["date"]), _numero(e.get("amount"))
+        for data_desd, _, _, razao in desdobramentos:
+            if data_desd > data_ex and np.isfinite(razao) and razao > 0:
+                valor *= razao
+        linhas.append((data_ex, ticker, "dividendo", valor))
+    linhas += desdobramentos
     return [linha for linha in linhas if np.isfinite(linha[3]) and linha[3] > 0]
 
 
