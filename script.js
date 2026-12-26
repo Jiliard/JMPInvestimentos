@@ -220,8 +220,8 @@ preferencias.colunas ||= colunasPadrao();
 const salvarPreferencias = () => gravarArmazenado(CHAVE_PREFERENCIAS, preferencias);
 
 // Cada método: o balão do botão (fórmula, o que busca, regra e ordem do ranking)
-// e as duas colunas da tabela, com a fórmula no balão do título (os valores vêm da API:
-// a plataforma não recalcula indicadores)
+// e as duas colunas da tabela, com a fórmula no balão do título. Os valores vêm calculados
+// pelo servidor (estrategias.py) com os indicadores da API: a plataforma não recalcula indicadores.
 const resultado = (titulo, valor, dica, classe = () => '') => ({ titulo, valor, dica, classe });
 const METODOS = {
     graham: {
@@ -232,7 +232,7 @@ const METODOS = {
         },
         colunas: [
             resultado('Preço Justo Graham', i => reais(i.valor_justo),
-                '√(22,5 × LPA médio de 3 anos × VPA): maior preço com P/L × P/VP até 22,5'),
+                '√(22,5 × LPA médio de 3 anos × VPA): maior preço com (preço ÷ LPA médio de 3 anos) × P/VP até 22,5'),
             resultado('Margem de Segurança', i => pct(i.potencial),
                 'Preço justo ÷ cotação − 1: quanto o preço justo está acima da cotação',
                 i => cor(i.potencial)),
@@ -240,7 +240,7 @@ const METODOS = {
     },
     bazin: {
         balao: {
-            formula: 'Preço Teto = dividendos de 12 meses ÷ 6%',
+            formula: 'Preço Teto = dividendos por ação de 12 meses ÷ 6%',
             busca: 'renda com dividendos.', ordem: 'maior desconto em relação ao teto.',
             regra: 'Dividend Yield de pelo menos 6%.',
         },
@@ -302,6 +302,7 @@ function marcarEstrategia(metodo) {
 // Acrescenta a cada botão de estratégia o balão com a explicação do método
 function montarExplicacoesMetodos() {
     document.querySelectorAll('.estrategia').forEach(botao => {
+        botao.setAttribute('role', 'radio');   // o grupo é um radiogroup: aria-checked vale para radio
         const { formula, busca, regra, ordem } = METODOS[botao.dataset.metodo].balao;
         botao.insertAdjacentHTML('beforeend', `<span class="explicacao-metodo" role="tooltip">
             <b>${formula}</b> <span><em>Busca:</em> ${busca}</span>
@@ -660,7 +661,10 @@ function abrirAnalise(ticker) {
 
 function selecionarPeriodo(periodo) {
     document.querySelectorAll('.periodo')
-        .forEach(b => b.classList.toggle('ativa', b.dataset.periodo === periodo));
+        .forEach(b => {
+            b.classList.toggle('ativa', b.dataset.periodo === periodo);
+            b.setAttribute('aria-checked', b.dataset.periodo === periodo);
+        });
     $('periodo-grafico').value = periodo;
     carregarAnalise();
 }
@@ -1121,7 +1125,10 @@ document.addEventListener('DOMContentLoaded', () => {
     configurarDataReferencia();
 
     // Fecha o menu de colunas ao clicar fora dele ou apertar Esc
-    const fecharMenu = () => { $('lista-colunas').hidden = true; };
+    const fecharMenu = () => {
+        $('lista-colunas').hidden = true;
+        $('botao-colunas').setAttribute('aria-expanded', false);
+    };
     document.addEventListener('click', e => {
         if (!e.target.closest('.menu-colunas')) fecharMenu();
     });

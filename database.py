@@ -143,6 +143,13 @@ def _executar(funcao, dict_cursor=False):
         except (psycopg2.OperationalError, psycopg2.InterfaceError):
             if tentativa == 1:
                 raise
+            # As outras conexões livres ficaram ociosas o mesmo tempo e podem estar mortas:
+            # a nova tentativa abre uma conexão nova
+            with _lock_conexoes:
+                livres = _conexoes_livres[:]
+                _conexoes_livres.clear()
+            for conexao in livres:
+                _devolver_conexao(conexao, descartar=True)
 
 
 def testar_conexao():

@@ -22,8 +22,8 @@ FILTROS_PADRAO = {
 COLUNAS_LIQUIDEZ = ["volume_80", "listada_antes", "volume_ano"]
 
 # Greenblatt exclui instituições financeiras e utilidade pública (balanços não comparáveis).
-# A exclusão é por indústria: no TradingView o setor "Finance" também reúne
-# incorporadoras e shoppings, que não são instituições financeiras.
+# Utilidade pública sai pelo setor; as financeiras, pela indústria, porque no TradingView o
+# setor "Finance" também reúne incorporadoras, shoppings e locadoras.
 GREENBLATT_SETORES_EXCLUIDOS = {"Utilities"}
 GREENBLATT_INDUSTRIAS_EXCLUIDAS = {
     "Major Banks", "Regional Banks", "Savings Banks", "Investment Banks/Brokers",
@@ -54,7 +54,8 @@ def uma_acao_por_empresa(df):
     As 4 primeiras letras do ticker identificam a empresa na B3.
     """
     volume_ano = df["volume_ano"] if "volume_ano" in df else pd.Series(np.nan, index=df.index)
-    ordem = df.assign(_ano=volume_ano.fillna(-1)).sort_values(["_ano", "liquidez"], ascending=False)
+    ordem = df.assign(_ano=volume_ano.fillna(-1)).sort_values(
+        ["_ano", "liquidez", "ticker"], ascending=[False, False, True])   # empate: ordem alfabética
     return ordem[~ordem["ticker"].str[:4].duplicated()].drop(columns="_ano")
 
 
@@ -84,18 +85,22 @@ def aplicar_filtros(df, f):
 
 
 def graham(df):
-    """P/L sobre o lucro médio dos três últimos exercícios x P/VP <= 22,5."""
+    """
+    Preço justo: o maior preço com P/L sobre o LPA médio de 3 anos × P/VP até 22,5. Exige LPA
+    médio e VPA positivos e ordena pela margem de segurança (preço justo ÷ cotação − 1).
+    """
     df = df[(df["lpa_medio_3a"] > 0) & (df["vpa"] > 0)].copy()
     df["valor_justo"] = np.sqrt(22.5 * df["lpa_medio_3a"] * df["vpa"])
     df["potencial"] = df["valor_justo"] / df["preco"] - 1   # margem de segurança
-    return df.sort_values("potencial", ascending=False)
+    return df.sort_values(["potencial", "ticker"], ascending=[False, True])   # empate: ordem alfabética
 
 
 def bazin(df):
+    """Preço teto = DPA de 12 meses ÷ 0,06, só com DY de pelo menos 6%; maior desconto primeiro."""
     df = df[df["dy"] >= 0.06].copy()
     df["preco_teto"] = df["dpa_12m"] / 0.06
     df["potencial"] = df["preco_teto"] / df["preco"] - 1    # desconto frente ao teto
-    return df.sort_values("potencial", ascending=False)
+    return df.sort_values(["potencial", "ticker"], ascending=[False, True])   # empate: ordem alfabética
 
 
 def excluida_greenblatt(df):
@@ -131,7 +136,7 @@ def greenblatt(df):
 def lynch(df):
     df = df[(df["pl"] > 0) & (df["crescimento"] > 0)].copy()
     df["peg_ratio"] = df["pl"] / (df["crescimento"] * 100)
-    return df.sort_values("peg_ratio")
+    return df.sort_values(["peg_ratio", "ticker"])          # empate: ordem alfabética
 
 
 METODOS = {"graham": graham, "bazin": bazin, "greenblatt": greenblatt, "lynch": lynch}

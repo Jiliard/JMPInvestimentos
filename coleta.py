@@ -113,7 +113,11 @@ def _consultar_tradingview(colunas, **extras):
     }
     resposta = requests.post(URL_TRADINGVIEW, json=payload, headers=CABECALHOS, timeout=25)
     resposta.raise_for_status()
-    return resposta.json().get("data", [])
+    corpo = resposta.json()
+    if corpo.get("totalCount", 0) > payload["range"][1]:
+        log.warning(f"O TradingView tem {corpo['totalCount']} papéis; só os "
+                    f"{payload['range'][1]} primeiros foram lidos.")
+    return corpo.get("data", [])
 
 
 def _montar_acao(campos):
@@ -239,7 +243,7 @@ def buscar_cotacoes_yahoo(simbolo, inicio_ts, fim_ts, intervalo):
 # YAHOO FINANCE: IBOVESPA E EVENTOS (BACKTESTING)
 # =============================================================================
 def _data_b3(timestamp):
-    """Timestamp Unix -> data no fuso da B3 (o Yahoo marca eventos à 0h de Brasília)."""
+    """Timestamp Unix -> data no fuso da B3 (o Yahoo marca eventos às 10h de Brasília)."""
     return pd.to_datetime(timestamp, unit="s", utc=True).tz_convert("America/Sao_Paulo").date()
 
 
@@ -265,6 +269,10 @@ def buscar_eventos_yahoo(ticker, dias=40, sem_conexao=None):
         return []
     except Exception as erro:
         log.error(f"Falha ao buscar eventos de {ticker}: {erro}")
+        # 429 (excesso de pedidos) e 5xx: o Yahoo recusou o pedido, o que não é "sem eventos"
+        status = getattr(getattr(erro, "response", None), "status_code", 0) or 0
+        if sem_conexao is not None and (status == 429 or status >= 500):
+            sem_conexao.append(ticker)
         return []
     desdobramentos = [(_data_b3(e["date"]), ticker, "desdobramento",
                        _razao(_numero(e.get("numerator")), _numero(e.get("denominator"))))
@@ -338,7 +346,7 @@ def buscar_dividendos_tradingview(tickers):
     """
     try:
         itens = _consultar_tradingview(
-            ["name", "ex_dividend_date_recent", "dividend_amount_recent"])
+            ["name", "dividend_ex_date_recent", "dividend_amount_recent"])
     except Exception as erro:
         log.error(f"Falha ao buscar os dividendos no TradingView: {erro}")
         return []
@@ -348,9 +356,11 @@ def buscar_dividendos_tradingview(tickers):
         ticker, data_ex, valor = (item.get("d") or [None] * 3)[:3]
         valor = _numero(valor)
         if ticker in procurados and data_ex and np.isfinite(valor) and valor > 0:
-            # O TradingView marca a data ex à 0h UTC: a data em UTC é a própria data ex
+            # O TradingView marca a data ex às 11h59 UTC: a data em UTC é a própria data ex
             data = datetime.datetime.fromtimestamp(data_ex, datetime.timezone.utc).date()
             linhas.append((data, ticker, "dividendo", round(valor, 6)))  # tira ruído de float
+    if itens and not linhas:   # campo renomeado na API: a reserva pararia sem avisar
+        log.warning("O TradingView não informou a data ex de nenhuma ação.")
     log.info(f"TradingView: último dividendo de {len(linhas)} ações.")
     return linhas
 

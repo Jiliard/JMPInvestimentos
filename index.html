@@ -28,8 +28,8 @@
         <button class="botao-aba" role="tab" data-aba="detalhes" onclick="mudarAba('detalhes')">
             <i data-lucide="line-chart"></i> Análise Detalhada</button>
     </nav>
-    <div id="status-mercado" class="mercado fechado" tabindex="0" aria-live="polite" data-tip="">
-        <span class="ponto"></span><span id="texto-mercado">B3 Fechada</span>
+    <div id="status-mercado" class="mercado fechado" tabindex="0" data-tip="">
+        <span class="ponto"></span><span id="texto-mercado" aria-live="polite">B3 Fechada</span>
         <span class="separador">|</span><span id="relogio" class="numero">--:--:--</span>
     </div>
 </header>
@@ -215,15 +215,15 @@
             <div class="grafico-topo">
                 <h3 class="titulo">Preço e indicadores técnicos</h3>
                 <div class="periodos" role="radiogroup" aria-label="Período do gráfico">
-                    <button class="periodo" data-periodo="30 Dias"
+                    <button class="periodo" role="radio" aria-checked="false" data-periodo="30 Dias"
                             onclick="selecionarPeriodo('30 Dias')">30D</button>
-                    <button class="periodo" data-periodo="6 Meses"
+                    <button class="periodo" role="radio" aria-checked="false" data-periodo="6 Meses"
                             onclick="selecionarPeriodo('6 Meses')">6M</button>
-                    <button class="periodo ativa" data-periodo="1 Ano"
+                    <button class="periodo ativa" role="radio" aria-checked="true" data-periodo="1 Ano"
                             onclick="selecionarPeriodo('1 Ano')">1A</button>
-                    <button class="periodo" data-periodo="5 Anos"
+                    <button class="periodo" role="radio" aria-checked="false" data-periodo="5 Anos"
                             onclick="selecionarPeriodo('5 Anos')">5A</button>
-                    <button class="periodo" data-periodo="10 Anos"
+                    <button class="periodo" role="radio" aria-checked="false" data-periodo="10 Anos"
                             onclick="selecionarPeriodo('10 Anos')">10A</button>
                 </div>
                 <input type="hidden" id="periodo-grafico" value="1 Ano">

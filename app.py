@@ -155,6 +155,7 @@ def _coletar_acoes():
     df["updated_at"] = database.agora_b3()
     with _lock_cache:
         _cache["df"] = df   # memória primeiro: quem está esperando recebe na hora
+        _cache["gravou_no_banco"] = False   # até a gravação abaixo terminar
     _cache["gravou_no_banco"] = database.salvar_coleta(bruto)
     return df
 
@@ -332,9 +333,10 @@ def saude():
         coletar = ultima is None or agora - ultima > timedelta(minutes=20)
     else:   # depois das 19h: falta a coleta que torna o registro definitivo?
         hora_definitivo = datetime.combine(
-            agora.date(), datetime.strptime(database.HORA_REGISTRO_DEFINITIVO, "%H:%M").time())
+            database.pregao_de(agora),
+            datetime.strptime(database.HORA_REGISTRO_DEFINITIVO, "%H:%M").time())
         # também coleta de novo se a última coleta não foi gravada no banco
-        coletar = (agora.weekday() < 5 and agora >= hora_definitivo
+        coletar = (agora >= hora_definitivo
                    and (ultima is None or ultima < hora_definitivo
                         or not _cache["gravou_no_banco"]))
     if coletar:
