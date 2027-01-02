@@ -496,10 +496,12 @@ async function carregarDados(forcar = false) {
         const texto = semConexao
             ? 'Servidor iniciando. Tente novamente em alguns segundos.'
             : erro.message;
-        // Sem conexão, mantém a última busca na tela; erro do servidor (ex.: data sem
-        // histórico) é mostrado na tabela
-        if (semConexao && anterior) return status(`${texto} Exibindo a última busca.`, 'erro');
+        // Com a mesma busca já guardada, ela fica na tela com o aviso (ex.: servidor acordando
+        // ou liquidez do ano anterior em cálculo); sem ela, o erro é mostrado na tabela
+        if (anterior) return status(`${texto} Exibindo a última busca.`, 'erro');
         exibir([], false);
+        $('info-paginacao').textContent = '0 ações';
+        $('pagina-atual').textContent = '1';
         status(texto, 'erro');
         mensagemTabela(historico ? 'Sem dados para a data de referência'
             : 'Não foi possível carregar o ranking', texto);
@@ -1103,7 +1105,9 @@ async function carregarAnalise() {
     } catch {
         if (id !== ultimaAnalise) return;
         mostrarFalhaAnalise('Não foi possível carregar a ação',
-            'Tente novamente em alguns segundos.');
+            'O servidor pode estar iniciando. <button class="botao-secundario" ' +
+            'onclick="carregarAnalise()"><i data-lucide="refresh-cw"></i> ' +
+            'Tentar novamente</button>');
     }
     icones();
 }

@@ -225,17 +225,22 @@ def _proteger_tabelas(cursor):
 
 def _atualizar_estrutura(cursor):
     """Ajusta tabelas criadas por versões anteriores: colunas novas e REAL -> DOUBLE PRECISION."""
-    for tabela in ("acoes_cache", "historico_diario"):
-        for coluna in COLUNAS[1:]:
-            cursor.execute(
-                f"ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS {coluna} {_tipo(coluna)};")
+    # Só altera o que falta: ALTER TABLE trava a tabela inteira mesmo quando não muda nada,
+    # e esta função roda a cada início do servidor e a cada rotina do GitHub
     cursor.execute("""
-        SELECT table_name, column_name FROM information_schema.columns
-        WHERE table_schema = 'public' AND data_type = 'real'
+        SELECT table_name, column_name, data_type FROM information_schema.columns
+        WHERE table_schema = 'public'
           AND table_name IN ('acoes_cache', 'historico_diario', 'indice_diario', 'eventos_acoes');
     """)
-    for tabela, coluna in cursor.fetchall():
-        cursor.execute(f"ALTER TABLE {tabela} ALTER COLUMN {coluna} TYPE DOUBLE PRECISION;")
+    existentes = {(tabela, coluna): tipo for tabela, coluna, tipo in cursor.fetchall()}
+    for tabela in ("acoes_cache", "historico_diario"):
+        for coluna in COLUNAS[1:]:
+            if (tabela, coluna) not in existentes:
+                cursor.execute(
+                    f"ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS {coluna} {_tipo(coluna)};")
+    for (tabela, coluna), tipo in existentes.items():
+        if tipo == "real":
+            cursor.execute(f"ALTER TABLE {tabela} ALTER COLUMN {coluna} TYPE DOUBLE PRECISION;")
 
 
 def inicializar_banco():

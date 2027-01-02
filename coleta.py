@@ -360,8 +360,8 @@ def buscar_dividendos_tradingview(tickers):
         if len(valores) != 3:
             continue
         ticker, data_ex, valor = valores
-        valor = _numero(valor)
-        if ticker in procurados and data_ex and np.isfinite(valor) and valor > 0:
+        data_ex, valor = _numero(data_ex), _numero(valor)   # fora do formato vira NaN
+        if ticker in procurados and data_ex > 0 and np.isfinite(valor) and valor > 0:
             # O TradingView marca a data ex às 11h59 UTC: a data em UTC é a própria data ex
             data = datetime.datetime.fromtimestamp(data_ex, datetime.UTC).date()
             linhas.append((data, ticker, "dividendo", round(valor, 6)))  # tira ruído de float
@@ -419,7 +419,9 @@ def buscar_liquidez_anual(tickers, ano):
         log.error(f"Falha ao ler as cotações da B3 de {ano}: {erro}")
         return pd.DataFrame()
     pregoes = sorted({d for dias in negociacao.values() for d in dias})
-    if len(pregoes) < 200 or pregoes[-1].month != 12:   # ano ainda não encerrado
+    # O último pregão do ano nunca é antes de 28/12 (a B3 não abre no último dia útil do ano):
+    # um arquivo que termina antes disso ainda não tem o fim do ano
+    if len(pregoes) < 200 or pregoes[-1] < datetime.date(ano, 12, 28):
         log.error(f"Cotações de {ano} incompletas ({len(pregoes)} pregões); "
                   "liquidez não calculada.")
         return pd.DataFrame()
