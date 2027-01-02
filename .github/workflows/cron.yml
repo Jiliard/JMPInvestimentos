@@ -11,6 +11,9 @@ on:
     - cron: '*/30 13-22 * * 1-5'
   workflow_dispatch:   # permite rodar manualmente pela aba Actions
 
+permissions:
+  contents: read   # só lê o código; o banco é acessado pelo segredo DATABASE_URL
+
 jobs:
   update-cache:
     runs-on: ubuntu-24.04

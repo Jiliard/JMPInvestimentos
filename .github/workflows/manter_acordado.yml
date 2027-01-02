@@ -1,13 +1,16 @@
 name: Manter servidor acordado
 
 # O plano gratuito do Render "dorme" após ~15 min sem acesso (acordar leva até 1 min).
-# Este acesso a cada 10 min mantém o servidor ligado. O GitHub desativa agendamentos
-# após 60 dias sem commits no repositório.
+# Quem mantém o servidor ligado é o pg_cron do Supabase, a cada 10 min; este acesso é a
+# reserva, caso aquele agendamento pare. O GitHub desativa agendamentos após 60 dias sem
+# commits no repositório.
 
 on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:   # permite rodar manualmente pela aba Actions
+
+permissions: {}   # só acessa a API pública; não precisa do token do GitHub
 
 jobs:
   ping:

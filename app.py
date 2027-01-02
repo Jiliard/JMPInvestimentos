@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 import traceback
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import quote_plus
 
 import numpy as np
@@ -41,6 +41,7 @@ _cache = {
     "df": None,                  # última coleta das ações
     "gravou_no_banco": False,    # a última coleta foi gravada com sucesso
     "complementos_em": None,     # dia em que o Ibovespa e os eventos foram gravados
+    "liquidez_tentada_em": None, # última tentativa de calcular a liquidez do ano anterior
 }
 _cache_historico = {}            # data de referência -> (DataFrame, pregão usado)
 _cache_liquidez = {}             # ano -> (registros do critério do NEFIN, momento da leitura)
@@ -56,6 +57,7 @@ _lock_cache = threading.Lock()   # troca de _cache["df"] entre a coleta e a leit
 # AUXILIARES
 # =============================================================================
 def _para_json(df):
+    """Registros para o JSON, sem as colunas de data internas e com NaN/infinito como null."""
     df = df.drop(columns=["updated_at", "data"], errors="ignore")
     df = df.replace([np.inf, -np.inf], np.nan)
     return df.astype(object).where(df.notna(), None).to_dict(orient="records")
@@ -101,7 +103,7 @@ def _desatualizado(momento):
 
 def _em_pregao(momento):
     """Dia útil entre 10h e 19h (o pregão fecha às 17h ou 18h e a API tem 15 min de atraso)."""
-    return momento.weekday() < 5 and 10 <= momento.hour < 19
+    return momento.weekday() < 5 and 10 <= momento.hour < database.HORA_REGISTRO_DEFINITIVO.hour
 
 
 def _em_segundo_plano(chave, funcao, *args):
@@ -156,7 +158,11 @@ def _coletar_acoes():
     with _lock_cache:
         _cache["df"] = df   # memória primeiro: quem está esperando recebe na hora
         _cache["gravou_no_banco"] = False   # até a gravação abaixo terminar
-    _cache["gravou_no_banco"] = database.salvar_coleta(bruto)
+    gravou = database.salvar_coleta(bruto)
+    with _lock_cache:
+        # Uma coleta mais nova pode ter chegado durante a gravação: o aviso vale só para ela
+        if _cache["df"] is df:
+            _cache["gravou_no_banco"] = gravou
     return df
 
 
@@ -309,7 +315,8 @@ def rankings():
 @app.route("/api/historico/periodo")
 def historico_periodo():
     inicio, fim = database.periodo_historico()
-    return jsonify({"inicio": inicio and inicio.isoformat(), "fim": fim and fim.isoformat()})
+    return jsonify({"inicio": inicio.isoformat() if inicio else None,
+                    "fim": fim.isoformat() if fim else None})
 
 
 @app.route("/api/tickers")
@@ -330,19 +337,26 @@ def saude():
     agora = database.agora_b3()
     ultima = None if df is None else df["updated_at"].max()
     if _em_pregao(agora):
-        coletar = ultima is None or agora - ultima > timedelta(minutes=20)
+        precisa_coletar = ultima is None or agora - ultima > timedelta(minutes=20)
     else:   # depois das 19h: falta a coleta que torna o registro definitivo?
-        hora_definitivo = datetime.combine(
-            database.pregao_de(agora),
-            datetime.strptime(database.HORA_REGISTRO_DEFINITIVO, "%H:%M").time())
+        hora_definitivo = datetime.combine(database.pregao_de(agora),
+                                           database.HORA_REGISTRO_DEFINITIVO)
         # também coleta de novo se a última coleta não foi gravada no banco
-        coletar = (agora >= hora_definitivo
-                   and (ultima is None or ultima < hora_definitivo
-                        or not _cache["gravou_no_banco"]))
-    if coletar:
+        precisa_coletar = (agora >= hora_definitivo
+                           and (ultima is None or ultima < hora_definitivo
+                                or not _cache["gravou_no_banco"]))
+    if precisa_coletar:
         _em_segundo_plano("acoes", _coletar_acoes)
-    if agora.weekday() < 5 and agora.hour >= 19 and _cache["complementos_em"] != agora.date():
+    if (agora.weekday() < 5 and agora.time() >= database.HORA_REGISTRO_DEFINITIVO
+            and _cache["complementos_em"] != agora.date()):
         _em_segundo_plano("complementos", _registrar_complementos, agora.date())
+    # Virada do ano: calcula a liquidez do ano anterior sem esperar o servidor reiniciar
+    # (no máximo uma tentativa por hora, pois baixa os arquivos anuais da B3)
+    tentada = _cache["liquidez_tentada_em"]
+    if (not _liquidez(agora.year - 1)
+            and (tentada is None or agora - tentada > timedelta(hours=1))):
+        _cache["liquidez_tentada_em"] = agora
+        _em_segundo_plano("liquidez", rotina_diaria.registrar_liquidez_anual)
     return jsonify({"status": "ok", "dados_em_memoria": df is not None})
 
 
@@ -401,7 +415,7 @@ def _montar_grafico(ticker, periodo):
     df["media_curta"] = df["close"].rolling(curta).mean()
     df["media_longa"] = df["close"].rolling(longa).mean()
 
-    desde = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=dias)
+    desde = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=dias)
     df = df[df["date"] >= desde].copy()
     if df.empty:
         return None
@@ -477,7 +491,8 @@ def analise():
         _em_segundo_plano(f"grafico:{ticker}:{periodo}", _atualizar_grafico, ticker, periodo)
 
     # Evolução dos indicadores registrada no banco (um ponto por pregão)
-    historico = [{"dia": r["dia"].isoformat(), **{c: numero_ou_none(r[c]) for c in r if c != "dia"}}
+    historico = [{"dia": r["dia"].isoformat(),
+                  **{c: numero_ou_none(v) for c, v in r.items() if c != "dia"}}
                  for r in database.ler_historico_acao(ticker)]
 
     return jsonify({"ticker": ticker, "nome": item["nome"], "setor": item["setor"],

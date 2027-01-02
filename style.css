@@ -64,8 +64,10 @@ svg.lucide { width: 16px; height: 16px; vertical-align: -3px; }
 }
 .marca { display: flex; align-items: center; gap: 10px; }
 .marca img { display: block; border-radius: 8px; }
-.marca-texto { display: flex; flex-direction: column; line-height: 1.05; }
-.marca-texto strong { font-size: 18px; font-weight: 800; letter-spacing: .04em; }
+.marca-texto {
+    display: flex; flex-direction: column; margin: 0; font-size: inherit; line-height: 1.05;
+}
+.marca-texto strong { font-size: 18px; font-weight: 700; letter-spacing: .04em; }
 .marca-texto span {
     font-size: 9.5px; font-weight: 600; letter-spacing: .32em; color: var(--marca);
 }
@@ -200,7 +202,7 @@ input:focus {
 }
 input[type=date] { width: auto; }
 input[type=number]::-webkit-inner-spin-button { display: none; }
-input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+input[type=number] { appearance: textfield; }
 
 /* Ícone "?" de ajuda: abre a explicação ao passar o mouse, tocar ou focar pelo teclado */
 .info {
@@ -342,7 +344,7 @@ tbody tr:nth-child(-n+3) .posicao { background: var(--marca-suave); color: var(-
 .variacao { font-size: 13px; font-weight: 600; }
 .links { display: flex; gap: 8px; justify-content: flex-end; }
 
-.valor { font-weight: 600; color: var(--texto) !important; }
+.valor { font-weight: 600; color: var(--texto); }
 
 .grafico-topo {
     display: flex; justify-content: space-between; align-items: center; gap: 12px;

@@ -34,7 +34,7 @@ URL_YAHOO = "https://query2.finance.yahoo.com/v8/finance/chart/{simbolo}"
 # Limite para abrir a conexão com o Yahoo, separado do limite da resposta: quando o Yahoo
 # ignora as conexões, um limite único fazia a rotina noturna passar de 1 hora em silêncio.
 LIMITE_CONEXAO_YAHOO = 4
-# Ações sem conexão com o Yahoo para dar a busca de eventos como falha
+# Ações sem resposta do Yahoo (sem conexão, 429 ou 5xx) para dar a busca de eventos como falha
 FALHAS_PARA_DESISTIR = 15
 # Tempo total de cada busca de eventos (normal: 1 a 2 min). A rotina noturna faz até duas
 # e precisa terminar antes do vigia do app (15 min).
@@ -163,7 +163,7 @@ def buscar_acoes_tradingview():
         itens = _consultar_tradingview(
             CAMPOS_TRADINGVIEW, sort={"sortBy": "volume", "sortOrder": "desc"})
     except Exception as erro:
-        log.error(f"Falha na coleta: {erro}")
+        log.error(f"Falha ao buscar os indicadores no TradingView: {erro}")
         return pd.DataFrame()
 
     acoes = []
@@ -211,7 +211,7 @@ def buscar_cotacoes_yahoo(simbolo, inicio_ts, fim_ts, intervalo):
     if not resultado or not resultado.get("timestamp"):
         return pd.DataFrame()
 
-    cotacoes = (resultado.get("indicators", {}).get("quote") or [{}])[0]
+    cotacoes = ((resultado.get("indicators") or {}).get("quote") or [{}])[0]
     df = pd.DataFrame({
         "date": pd.to_datetime(resultado["timestamp"], unit="s"),
         "open": cotacoes.get("open"),
@@ -252,8 +252,8 @@ def buscar_eventos_yahoo(ticker, dias=40, sem_conexao=None):
     Dividendos (R$ por ação, na data ex) e desdobramentos/grupamentos (ações novas por ação
     antiga: 2 = desdobramento 1:2; 0,1 = grupamento 10:1) dos últimos `dias`. Com eles e o
     preço bruto de cada pregão, o retorno total não depende de preços "ajustados", que mudam
-    retroativamente. Retorna [(data, ticker, tipo, valor)], vazia em falha; sem conexão, o
-    ticker vai para `sem_conexao`.
+    retroativamente. Retorna [(data, ticker, tipo, valor)], vazia em falha; se o Yahoo não
+    responder ou recusar o pedido (429 ou 5xx), o ticker vai para `sem_conexao`.
     """
     url = (f"{URL_YAHOO.format(simbolo=ticker + '.SA')}"
            f"?range={dias}d&interval=1d&events=div%7Csplit")
@@ -274,13 +274,16 @@ def buscar_eventos_yahoo(ticker, dias=40, sem_conexao=None):
         if sem_conexao is not None and (status == 429 or status >= 500):
             sem_conexao.append(ticker)
         return []
+    # Evento sem data é ignorado: um registro malformado não pode derrubar a busca toda
     desdobramentos = [(_data_b3(e["date"]), ticker, "desdobramento",
                        _razao(_numero(e.get("numerator")), _numero(e.get("denominator"))))
-                      for e in (eventos.get("splits") or {}).values()]
+                      for e in (eventos.get("splits") or {}).values() if e.get("date")]
     # O Yahoo informa o dividendo já dividido pelos desdobramentos posteriores à data ex:
     # multiplica-se de volta para gravar o valor pago por ação na data ex
     linhas = []
     for e in (eventos.get("dividends") or {}).values():
+        if not e.get("date"):
+            continue
         data_ex, valor = _data_b3(e["date"]), _numero(e.get("amount"))
         for data_desd, _, _, razao in desdobramentos:
             if data_desd > data_ex and np.isfinite(razao) and razao > 0:
@@ -329,7 +332,7 @@ def buscar_complementos_backtesting(tickers, dias=40):
     with ThreadPoolExecutor(max_workers=8) as executor:
         eventos = [e for lista in executor.map(eventos_de, tickers) for e in lista]
     if desistir.is_set():
-        log.error(f"Yahoo sem responder (conexão recusada em {len(sem_conexao)} ações "
+        log.error(f"Yahoo sem responder (falha em {len(sem_conexao)} ações "
                   f"ou mais de {PRAZO_EVENTOS_MIN} min); eventos não gravados "
                   "(nova tentativa na próxima rotina).")
         return [], []
@@ -353,11 +356,14 @@ def buscar_dividendos_tradingview(tickers):
     procurados = set(tickers)
     linhas = []
     for item in itens:
-        ticker, data_ex, valor = (item.get("d") or [None] * 3)[:3]
+        valores = item.get("d") or []
+        if len(valores) != 3:
+            continue
+        ticker, data_ex, valor = valores
         valor = _numero(valor)
         if ticker in procurados and data_ex and np.isfinite(valor) and valor > 0:
             # O TradingView marca a data ex às 11h59 UTC: a data em UTC é a própria data ex
-            data = datetime.datetime.fromtimestamp(data_ex, datetime.timezone.utc).date()
+            data = datetime.datetime.fromtimestamp(data_ex, datetime.UTC).date()
             linhas.append((data, ticker, "dividendo", round(valor, 6)))  # tira ruído de float
     if itens and not linhas:   # campo renomeado na API: a reserva pararia sem avisar
         log.warning("O TradingView não informou a data ex de nenhuma ação.")
@@ -387,16 +393,16 @@ def _ler_cotahist(ano):
     resposta = requests.get(URL_COTAHIST.format(ano=ano), headers=CABECALHOS, timeout=300)
     resposta.raise_for_status()
     negociacao = {}
-    with zipfile.ZipFile(io.BytesIO(resposta.content)) as arquivo:
-        with arquivo.open(arquivo.namelist()[0]) as linhas:
-            for linha in linhas:
-                if linha[:2] != b"01" or linha[24:27] != b"010":
-                    continue
-                ticker = linha[12:24].decode("latin-1").strip()
-                data = datetime.date(int(linha[2:6]), int(linha[6:8]), int(linha[8:10]))
-                volume = int(linha[170:188]) / 100
-                dias = negociacao.setdefault(ticker, {})
-                dias[data] = dias.get(data, 0.0) + volume
+    with (zipfile.ZipFile(io.BytesIO(resposta.content)) as arquivo,
+          arquivo.open(arquivo.namelist()[0]) as linhas):
+        for linha in linhas:
+            if linha[:2] != b"01" or linha[24:27] != b"010":
+                continue
+            ticker = linha[12:24].decode("latin-1").strip()
+            data = datetime.date(int(linha[2:6]), int(linha[6:8]), int(linha[8:10]))
+            volume = int(linha[170:188]) / 100
+            dias = negociacao.setdefault(ticker, {})
+            dias[data] = dias.get(data, 0.0) + volume
     return negociacao
 
 

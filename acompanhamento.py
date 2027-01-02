@@ -17,7 +17,7 @@ Ibovespa = variação do índice, que já é de retorno total.
 
 Uso:
     python acompanhamento.py              registra os marcos que já passaram e mostra o resumo
-    python acompanhamento.py AAAA-MM-DD   mostra a rentabilidade até essa data, sem gravar
+    python acompanhamento.py AAAA-MM-DD   mostra a rentabilidade até essa data, sem gravar o marco
 """
 
 import calendar
@@ -43,8 +43,9 @@ def marcos(formacao=FORMACAO):
     """O dia da formação em cada um dos seis meses seguintes (em mês mais curto, o último)."""
     lista = []
     for k in range(1, MESES + 1):
-        ano, mes = divmod(formacao.month - 1 + k, 12)
-        ano, mes = formacao.year + ano, mes + 1
+        meses_desde_janeiro = formacao.month - 1 + k
+        ano = formacao.year + meses_desde_janeiro // 12
+        mes = meses_desde_janeiro % 12 + 1
         lista.append(date(ano, mes, min(formacao.day, calendar.monthrange(ano, mes)[1])))
     return lista
 
@@ -189,8 +190,8 @@ def registrar_marcos(hoje=None, formacao=FORMACAO):
                 _, acoes, resumo = resultado
                 database.salvar_acompanhamento(formacao, marco, acoes, resumo)
                 log.info(f"Acompanhamento de {marco:%d/%m/%Y} gravado.")
-    except Exception as erro:
-        log.error(f"Erro no acompanhamento do backtesting: {erro}")
+    except Exception:   # não interrompe a rotina diária; o traceback fica no log
+        log.exception("Erro no acompanhamento do backtesting.")
 
 
 # =============================================================================

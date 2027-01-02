@@ -8,8 +8,8 @@ import logging
 import math
 import os
 import threading
-from contextlib import contextmanager
-from datetime import datetime, timedelta
+from contextlib import contextmanager, suppress
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import psycopg2
@@ -46,7 +46,7 @@ MINIMO_ACOES_COLETA_COMPLETA = 200
 
 # A partir desta hora o registro do pregão fica definitivo (depois do fechamento,
 # já que a API tem 15 min de atraso)
-HORA_REGISTRO_DEFINITIVO = "19:00"
+HORA_REGISTRO_DEFINITIVO = time(19, 0)
 
 MAXIMO_CONEXOES_LIVRES = 5
 _conexoes_livres = []
@@ -71,10 +71,10 @@ def pregao_de(momento):
 # CONEXÃO
 # =============================================================================
 def _nova_conexao():
-    # Keepalives e tcp_user_timeout: uma conexão que o pooler do Supabase derrubou
-    # sem avisar dá erro em segundos, em vez de travar a leitura indefinidamente
     if not URL_BANCO:
         raise RuntimeError("Variável de ambiente DATABASE_URL não configurada.")
+    # Keepalives e tcp_user_timeout: uma conexão que o pooler do Supabase derrubou
+    # sem avisar dá erro em segundos, em vez de travar a leitura indefinidamente
     return psycopg2.connect(URL_BANCO, connect_timeout=10, keepalives=1, keepalives_idle=30,
                             keepalives_interval=10, keepalives_count=3,
                             tcp_user_timeout=20000)
@@ -100,10 +100,8 @@ def _devolver_conexao(conexao, descartar):
             if len(_conexoes_livres) < MAXIMO_CONEXOES_LIVRES:
                 _conexoes_livres.append(conexao)
                 return
-    try:
+    with suppress(Exception):   # fechar uma conexão já quebrada pode falhar; não importa
         conexao.close()
-    except Exception:
-        pass
 
 
 @contextmanager
@@ -115,8 +113,6 @@ def _transacao(dict_cursor=False):
     conexao = _pegar_conexao()
     descartar = False
     try:
-        if conexao.closed:
-            raise psycopg2.InterfaceError("conexão fechada")
         fabrica = RealDictCursor if dict_cursor else None
         with conexao.cursor(cursor_factory=fabrica) as cursor:
             yield cursor
@@ -162,7 +158,7 @@ def _consultar(sql, parametros=None):
     def _buscar(cursor):
         cursor.execute(sql, parametros)
         return cursor.fetchall()
-    return _executar(_buscar, dict_cursor=True) or []
+    return _executar(_buscar, dict_cursor=True)
 
 
 def _ler(descricao, sql, parametros=None):
@@ -205,10 +201,11 @@ def _eventos_unicos(eventos, momento):
 # =============================================================================
 def _tipo(coluna):
     # DOUBLE PRECISION guarda os valores da API sem arredondar (REAL guardaria só ~7 dígitos)
-    return "VARCHAR(150)" if coluna in COLUNAS_TEXTO[1:] else "DOUBLE PRECISION"
+    return "VARCHAR(150)" if coluna in COLUNAS_TEXTO else "DOUBLE PRECISION"
 
 
 def _sql_colunas():
+    # O ticker fica de fora: é declarado à parte em cada tabela, como chave
     return ",\n".join(f"{c} {_tipo(c)}" for c in COLUNAS[1:])
 
 
@@ -378,7 +375,7 @@ def salvar_coleta(df):
     que saíram da API) e registra `historico_diario` no pregão a que ela se refere.
     Durante o dia cada coleta atualiza o registro; a primeira a partir das 19h o torna
     definitivo, para que um resultado divulgado à noite não entre no pregão já encerrado.
-    Retorna True se gravou com sucesso.
+    Retorna True se a transação foi gravada (também quando, num feriado, só o cache muda).
     """
     if df.empty:
         return False

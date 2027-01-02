@@ -11,8 +11,12 @@
           rel="stylesheet">
     <link rel="stylesheet" href="style.css">
     <!-- defer: os scripts baixam em paralelo e não atrasam a exibição da página -->
-    <script defer src="https://unpkg.com/lucide@1.92.0/dist/umd/lucide.min.js"></script>
-    <script defer src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <script defer src="https://unpkg.com/lucide@1.92.0/dist/umd/lucide.min.js"
+            integrity="sha384-+o7+fthWP0QcsCGV+Q7NpEZZ3dJdfcjV35mf1FsRvOySoHxYsazg2Ax7IkqMqXep"
+            crossorigin="anonymous"></script>
+    <script defer src="https://cdn.plot.ly/plotly-2.27.0.min.js"
+            integrity="sha384-Hl48Kq2HifOWdXEjMsKo6qxqvRLTYqIGbvlENBmkHAxZKIGCXv43H6W1jA671RzC"
+            crossorigin="anonymous"></script>
     <script defer src="script.js"></script>
 </head>
 <body>
@@ -20,12 +24,14 @@
 <header class="topo">
     <div class="marca">
         <img src="favicon.svg" alt="" width="34" height="34">
-        <div class="marca-texto"><strong>JMP</strong><span>INVESTIMENTOS</span></div>
+        <h1 class="marca-texto"><strong>JMP</strong> <span>INVESTIMENTOS</span></h1>
     </div>
     <nav class="abas" role="tablist">
-        <button class="botao-aba ativa" role="tab" data-aba="ranking" onclick="mudarAba('ranking')">
+        <button class="botao-aba ativa" role="tab" aria-selected="true" data-aba="ranking"
+                onclick="mudarAba('ranking')">
             <i data-lucide="sliders-horizontal"></i> Filtro de Ações</button>
-        <button class="botao-aba" role="tab" data-aba="detalhes" onclick="mudarAba('detalhes')">
+        <button class="botao-aba" role="tab" aria-selected="false" data-aba="detalhes"
+                onclick="mudarAba('detalhes')">
             <i data-lucide="line-chart"></i> Análise Detalhada</button>
     </nav>
     <div id="status-mercado" class="mercado fechado" tabindex="0" data-tip="">
@@ -175,7 +181,7 @@
             </div>
         </div>
 
-        <!-- Exceção temporária: usado apenas nos testes de backtesting e removido depois -->
+        <!-- Modo de teste: refaz o ranking com os dados de uma data passada, para conferir o backtesting -->
         <details class="teste">
             <summary><i data-lucide="flask-conical"></i> Modo de teste: data de referência
                 (backtesting)</summary>

@@ -50,7 +50,9 @@ const cor = v => !ehNumero(v) ? '' : v < 0 ? 'baixa' : 'alta';   // sem dado: se
 
 // Logotipo da empresa; se a imagem falhar, usa as iniciais do código
 const logoOuIniciais = (url, ticker) => {
-    const iniciais = `https://ui-avatars.com/api/?name=${escapar(ticker).slice(0, 2)}` +
+    // Só letras e números: o endereço vai dentro do onerror, onde aspas quebrariam o código
+    const letras = String(ticker ?? '').replace(/[^A-Za-z0-9]/g, '').slice(0, 2);
+    const iniciais = `https://ui-avatars.com/api/?name=${letras}` +
         '&background=1e293f&color=16c784&bold=true';
     return `<img src="${escapar(url)}" alt="" loading="lazy"
         onerror="this.onerror=null;this.src='${iniciais}'">`;
@@ -75,6 +77,7 @@ const esconderBalao = () => { if (balao) balao.hidden = true; };
 function mostrarBalao(alvo) {
     if (!alvo.dataset.tip) return esconderBalao();
     balao.textContent = alvo.dataset.tip;
+    alvo.setAttribute('aria-describedby', 'balao');   // o leitor de tela lê o balão com o item
     Object.assign(balao.style, { left: '0px', top: '0px' });
     balao.hidden = false;
     const item = alvo.getBoundingClientRect();
@@ -281,20 +284,25 @@ const METODOS = {
     },
 };
 
+// Destaca o botão escolhido de um grupo e informa o estado aos leitores de tela
+// (aria-selected nas abas, aria-checked nos grupos de opções)
+function marcarBotao(seletor, campo, valor, atributoAria) {
+    document.querySelectorAll(seletor).forEach(b => {
+        const ativo = b.dataset[campo] === valor;
+        b.classList.toggle('ativa', ativo);
+        b.setAttribute(atributoAria, ativo);
+    });
+}
+
 function mudarAba(aba) {
-    document.querySelectorAll('.botao-aba')
-        .forEach(b => b.classList.toggle('ativa', b.dataset.aba === aba));
+    marcarBotao('.botao-aba', 'aba', aba, 'aria-selected');
     $('aba-ranking').classList.toggle('ativa', aba === 'ranking');
     $('aba-detalhes').classList.toggle('ativa', aba === 'detalhes');
     if (aba === 'detalhes' && !$('lista-tickers').children.length) carregarTickers();
 }
 
 function marcarEstrategia(metodo) {
-    document.querySelectorAll('.estrategia').forEach(b => {
-        const ativa = b.dataset.metodo === metodo;
-        b.classList.toggle('ativa', ativa);
-        b.setAttribute('aria-checked', ativa);
-    });
+    marcarBotao('.estrategia', 'metodo', metodo, 'aria-checked');
     $('metodo').value = metodo;
     montarCabecalho();
 }
@@ -315,9 +323,9 @@ function selecionarEstrategia(metodo) {
     carregarDados();
 }
 
-// Colunas da tabela: a cotação (se marcada), as duas do método (sempre) e as demais marcadas
 const colunasVisiveis = () => COLUNAS_OPCIONAIS.filter(c => preferencias.colunas.includes(c.id));
 
+// Colunas da tabela: a cotação (se marcada), as duas do método (sempre) e as demais marcadas
 function colunasDaTabela() {
     const visiveis = colunasVisiveis();
     return {
@@ -409,10 +417,7 @@ function status(texto, tipo = '') {
 
 function descreverData(dataBase, historico) {
     if (!dataBase) return '';
-    if (historico) {   // meio-dia, para o fuso horário não trocar o dia
-        const dia = new Date(`${dataBase}T12:00`).toLocaleDateString('pt-BR');
-        return `Modo de teste: dados do pregão de ${dia}`;
-    }
+    if (historico) return `Modo de teste: dados do pregão de ${dataBr(dataBase)}`;
     const data = new Date(dataBase);
     const hora = data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     return `Última atualização: ${data.toLocaleDateString('pt-BR')} às ${hora}`;
@@ -429,10 +434,10 @@ function mensagemTabela(titulo, texto = '', carregando = false) {
 const lerCache = () => ({ filtros: null, buscas: {}, ...lerArmazenado(CHAVE_CACHE) });
 const chaveBusca = filtros => JSON.stringify(filtros);
 
-function guardarBusca(filtros, dados, dataBase) {
+function guardarBusca(filtros, lista, dataBase) {
     const cache = lerCache();
     cache.filtros = filtros;
-    cache.buscas[chaveBusca(filtros)] = { dados, dataBase, quando: Date.now() };
+    cache.buscas[chaveBusca(filtros)] = { dados: lista, dataBase, quando: Date.now() };
     // Mantém só as 10 buscas mais recentes; se o navegador recusar por falta de espaço,
     // descarta as mais antigas até caber (os últimos filtros usados ficam sempre)
     const recentes = (a, b) => cache.buscas[b].quando - cache.buscas[a].quando;
@@ -660,11 +665,7 @@ function abrirAnalise(ticker) {
 }
 
 function selecionarPeriodo(periodo) {
-    document.querySelectorAll('.periodo')
-        .forEach(b => {
-            b.classList.toggle('ativa', b.dataset.periodo === periodo);
-            b.setAttribute('aria-checked', b.dataset.periodo === periodo);
-        });
+    marcarBotao('.periodo', 'periodo', periodo, 'aria-checked');
     $('periodo-grafico').value = periodo;
     carregarAnalise();
 }
@@ -757,7 +758,7 @@ function montarLeituraMetodos(d) {
 
     // Greenblatt compara com a mediana da B3, pois a posição exata só existe no ranking
     const boaRoic = f.roic > (mercado.roic?.mercado ?? Infinity);
-    const barataEv = f.ebit_ev > 0 && f.ebit_ev > (mercado.ebit_ev?.mercado ?? Infinity);
+    const barataEv = f.ebit_ev > (mercado.ebit_ev?.mercado ?? Infinity);
     const ajudaGreenblatt = 'Ordena as empresas por ROIC (rentabilidade: maior é melhor) e por ' +
         'EBIT/EV (rendimento operacional: maior é mais barata) e soma as duas posições.';
     const seloGreenblatt = boaRoic && barataEv ? selo('Boa e barata', 'positivo')
@@ -924,7 +925,7 @@ function montarEvolucao(historico) {
 // Com até 15 pregões, cada ponto mostra o valor; com mais, só o último, para não poluir.
 function desenharEvolucao(historico) {
     if (!$('evolucao-multiplos')) return;
-    const datas = historico.map(h => h.dia.split('-').reverse().slice(0, 2).join('/'));   // DD/MM
+    const datas = historico.map(h => dataBr(h.dia).slice(0, 5));   // DD/MM
     const comValorEmTodos = historico.length <= 15;
     const vezes = v => `${formato(v < 10 ? 2 : 1).format(v)}x`;
     const percentual = v => `${formato(1).format(v)}%`;
@@ -1053,13 +1054,23 @@ function desenharGrafico(g, periodo) {
     Plotly.newPlot('grafico-precos', series, layout, { displaylogo: false, responsive: true });
 }
 
+let ultimaAnalise = 0;   // número da última consulta, para descartar respostas atrasadas
+
+// Falha na consulta: mensagem no lugar da ficha e o restante da análise oculto
+function mostrarFalhaAnalise(titulo, texto) {
+    $('ficha-container').innerHTML =
+        `<div class="cartao vazio"><h3>${titulo}</h3><p>${texto}</p></div>`;
+    $('secao-grafico').hidden = true;
+    for (const id of ['leitura-container', 'indicadores-container', 'evolucao-container']) {
+        $(id).innerHTML = '';
+    }
+}
+
 async function carregarAnalise() {
     const ticker = $('campo-ticker').value.toUpperCase().trim().replace('.SA', '');
     const periodo = $('periodo-grafico').value;
     if (!ticker) return;
-
-    const cartaoVazio = (titulo, texto) =>
-        `<div class="cartao vazio"><h3>${titulo}</h3><p>${texto}</p></div>`;
+    const id = ++ultimaAnalise;
     $('secao-grafico').hidden = false;
     $('grafico-precos').innerHTML = '<div class="mensagem"><div class="carregador"></div></div>';
     if (!$('ficha-container').querySelector('.ficha')) {
@@ -1068,18 +1079,10 @@ async function carregarAnalise() {
     }
 
     try {
-        const consulta = `ticker=${encodeURIComponent(ticker)}` +
-            `&periodo=${encodeURIComponent(periodo)}`;
+        const consulta = new URLSearchParams({ ticker, periodo });
         const d = await (await fetch(`${API}/api/analise?${consulta}`)).json();
-        if (d.erro) {
-            $('ficha-container').innerHTML =
-                cartaoVazio(escapar(d.erro), 'Confira o código digitado.');
-            $('secao-grafico').hidden = true;
-            for (const id of ['leitura-container', 'indicadores-container', 'evolucao-container']) {
-                $(id).innerHTML = '';
-            }
-            return;
-        }
+        if (id !== ultimaAnalise) return;   // o usuário já pediu outra ação ou outro período
+        if (d.erro) return mostrarFalhaAnalise(escapar(d.erro), 'Confira o código digitado.');
         document.title = `${d.ticker} · ${d.nome} | JMP Investimentos`;
         $('ficha-container').innerHTML = montarCabecalhoAcao(d, periodo);
         $('leitura-container').innerHTML = montarLeituraMetodos(d);
@@ -1098,7 +1101,8 @@ async function carregarAnalise() {
                     <i data-lucide="refresh-cw"></i> Tentar novamente</button></div>`;
         }
     } catch {
-        $('ficha-container').innerHTML = cartaoVazio('Não foi possível carregar a ação',
+        if (id !== ultimaAnalise) return;
+        mostrarFalhaAnalise('Não foi possível carregar a ação',
             'Tente novamente em alguns segundos.');
     }
     icones();
@@ -1132,7 +1136,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('click', e => {
         if (!e.target.closest('.menu-colunas')) fecharMenu();
     });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharMenu(); });
+    // Esc também fecha o balão de ajuda, sem precisar tirar o mouse ou o foco do item
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        fecharMenu();
+        esconderBalao();
+    });
 
     atualizarRelogio();
     setInterval(atualizarRelogio, 1000);

@@ -14,7 +14,8 @@ em mais de 80% dos pregões do ano anterior e listagem antes de dezembro desse a
 import numpy as np
 import pandas as pd
 
-# Percentuais em %. None = filtro desligado.
+# Mínimos de DY, ROE, ROIC, margem e CAGR em %; liquidez em R$; P/L, P/VP e dívida/patrimônio
+# em vezes. None = filtro desligado.
 FILTROS_PADRAO = {
     "liq_min": 500_000, "pl_max": None, "pvp_max": None, "roe_min": None, "roic_min": None,
     "margem_min": None, "cagr_min": None, "divida_max": None, "dy_min": None,
@@ -55,33 +56,34 @@ def uma_acao_por_empresa(df):
     """
     volume_ano = df["volume_ano"] if "volume_ano" in df else pd.Series(np.nan, index=df.index)
     ordem = df.assign(_ano=volume_ano.fillna(-1)).sort_values(
-        ["_ano", "liquidez", "ticker"], ascending=[False, False, True])   # empate: ordem alfabética
+        ["_ano", "liquidez", "ticker"],
+        ascending=[False, False, True])   # empate: ordem alfabética
     return ordem[~ordem["ticker"].str[:4].duplicated()].drop(columns="_ano")
 
 
-def aplicar_filtros(df, f):
+def aplicar_filtros(df, filtros):
     """
     Filtros do usuário. Valor None (campo vazio) ou máximo 0 desliga o filtro.
     Com o filtro preenchido, a ação sem o indicador sai da lista, pois não há como confirmar
     que cumpre o limite (a API não calcula, por exemplo, o P/L de quem tem prejuízo).
     """
-    m = pd.Series(True, index=df.index)
-    if f["liq_min"] is not None:   # NEFIN: volume_80 > liq_min e listada antes de dezembro
+    mantem = pd.Series(True, index=df.index)
+    if filtros["liq_min"] is not None:   # NEFIN: volume_80 > liq_min e listada antes de dezembro
         if "volume_80" in df:
-            m &= (df["volume_80"] > f["liq_min"]) & df["listada_antes"]
+            mantem &= (df["volume_80"] > filtros["liq_min"]) & df["listada_antes"]
         else:
-            m &= False
-    if f["pl_max"]:    # P/L negativo = prejuízo
-        m &= df["pl"].between(0, f["pl_max"], inclusive="right")
-    if f["pvp_max"]:   # P/VP negativo = patrimônio negativo
-        m &= df["pvp"].between(0, f["pvp_max"], inclusive="right")
-    if f["divida_max"]:
-        m &= (df["patrimonio"] > 0) & (df["divida_patrimonio"] <= f["divida_max"])
+            mantem &= False
+    if filtros["pl_max"]:    # P/L negativo = prejuízo
+        mantem &= df["pl"].between(0, filtros["pl_max"], inclusive="right")
+    if filtros["pvp_max"]:   # P/VP negativo = patrimônio negativo
+        mantem &= df["pvp"].between(0, filtros["pvp_max"], inclusive="right")
+    if filtros["divida_max"]:
+        mantem &= (df["patrimonio"] > 0) & (df["divida_patrimonio"] <= filtros["divida_max"])
     for chave, coluna in [("dy_min", "dy"), ("roe_min", "roe"), ("roic_min", "roic"),
                           ("margem_min", "margem"), ("cagr_min", "crescimento")]:
-        if f[chave] is not None:
-            m &= df[coluna] >= f[chave] / 100
-    return df[m]
+        if filtros[chave] is not None:
+            mantem &= df[coluna] >= filtros[chave] / 100
+    return df[mantem]
 
 
 def graham(df):
@@ -92,15 +94,19 @@ def graham(df):
     df = df[(df["lpa_medio_3a"] > 0) & (df["vpa"] > 0)].copy()
     df["valor_justo"] = np.sqrt(22.5 * df["lpa_medio_3a"] * df["vpa"])
     df["potencial"] = df["valor_justo"] / df["preco"] - 1   # margem de segurança
-    return df.sort_values(["potencial", "ticker"], ascending=[False, True])   # empate: ordem alfabética
+    # Empate: ordem alfabética do código
+    return df.sort_values(["potencial", "ticker"], ascending=[False, True])
 
 
 def bazin(df):
-    """Preço teto = DPA de 12 meses ÷ 0,06, só com DY de pelo menos 6%; maior desconto primeiro."""
+    """
+    Preço teto = DPA de 12 meses ÷ 0,06, só com DY de pelo menos 6%; maior desconto primeiro.
+    """
     df = df[df["dy"] >= 0.06].copy()
     df["preco_teto"] = df["dpa_12m"] / 0.06
     df["potencial"] = df["preco_teto"] / df["preco"] - 1    # desconto frente ao teto
-    return df.sort_values(["potencial", "ticker"], ascending=[False, True])   # empate: ordem alfabética
+    # Empate: ordem alfabética do código
+    return df.sort_values(["potencial", "ticker"], ascending=[False, True])
 
 
 def excluida_greenblatt(df):
@@ -124,6 +130,10 @@ def rendimento_operacional(df):
 
 
 def greenblatt(df):
+    """
+    Fórmula Mágica: soma das posições em ROIC e em EBIT/EV (1 = maior valor), sem financeiras
+    e utilidade pública e só com os dois indicadores positivos; menor soma primeiro.
+    """
     df = df.copy()
     df["ebit_ev"] = rendimento_operacional(df)
     df = df[~excluida_greenblatt(df) & (df["ebit_ev"] > 0) & (df["roic"] > 0)].copy()
@@ -134,6 +144,10 @@ def greenblatt(df):
 
 
 def lynch(df):
+    """
+    PEG = P/L ÷ crescimento anual do LPA em pontos percentuais, com os dois positivos;
+    menor PEG primeiro.
+    """
     df = df[(df["pl"] > 0) & (df["crescimento"] > 0)].copy()
     df["peg_ratio"] = df["pl"] / (df["crescimento"] * 100)
     return df.sort_values(["peg_ratio", "ticker"])          # empate: ordem alfabética
